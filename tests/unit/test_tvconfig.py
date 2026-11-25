@@ -768,7 +768,15 @@ def test_loopback_or_private_proxy_is_accepted(text: str, network: str) -> None:
         ("100.64.0.1", "trusted_proxy_not_private"),
         ("fe80::1", "trusted_proxy_not_private"),
         ("2001:db8::1", "trusted_proxy_not_private"),
-        ("::ffff:7f00:1", "trusted_proxy_not_private"),  # IPv4-mapped loopback
+        # IPv4-mapped loopback / private: refused by kind, in either spelling. CPython 3.12
+        # patch releases print these differently, so the reason must not depend on str().
+        ("::ffff:7f00:1", "trusted_proxy_not_private"),
+        ("::ffff:127.0.0.1", "trusted_proxy_not_private"),
+        ("::ffff:7f00:1/128", "trusted_proxy_not_private"),
+        ("::ffff:127.0.0.1/128", "trusted_proxy_not_private"),
+        ("::ffff:c0a8:100/120", "trusted_proxy_not_private"),
+        ("::ffff:192.168.1.0/120", "trusted_proxy_not_private"),
+        ("::ffff:0:0/96", "trusted_proxy_not_private"),  # the whole mapped range
         ("126.0.0.0/7", "trusted_proxy_not_private"),  # only half of it is loopback
         # a broad range would let any host inside it forge the header
         ("127.0.0.0/8", "trusted_proxy_too_broad"),
@@ -788,7 +796,6 @@ def test_loopback_or_private_proxy_is_accepted(text: str, network: str) -> None:
         ("192.168.1.0/024", "trusted_proxy_not_canonical"),
         ("0:0:0:0:0:0:0:1", "trusted_proxy_not_canonical"),
         ("FD00::1", "trusted_proxy_not_canonical"),
-        ("::ffff:127.0.0.1", "trusted_proxy_not_canonical"),
         # IPv6 zone ids
         ("::1%lo", "trusted_proxy_zone_id"),
         ("fe80::1%eth0", "trusted_proxy_zone_id"),

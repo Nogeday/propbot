@@ -174,6 +174,16 @@ def _parse_trusted_proxy(value: str) -> IPNetwork:
             "CIDR ağ adresiyle yazılmalı (host bitleri sıfır olmalı): {expected}; okunan: {value}",
             {"expected": str(network), "value": repr(value)},
         )
+    if isinstance(network, IPv6Network) and network.network_address.ipv4_mapped is not None:
+        # Refused by kind, before the spelling check: CPython 3.12 patch releases disagree on
+        # how str() writes an IPv4-mapped address ("::ffff:7f00:1" / "::ffff:127.0.0.1"), so
+        # "one spelling only" would give a different reason on each. The receiver unwraps a
+        # mapped peer to IPv4 (`parse_ip_strict`), so a mapped entry could never match anyway.
+        raise PydanticCustomError(
+            "trusted_proxy_not_private",
+            "yalnızca loopback ya da özel ağ adresi olabilir ({allowed}); okunan: {value}",
+            {"allowed": _TRUSTED_PROXY_RANGES_TEXT, "value": repr(value)},
+        )
     # Netmask / hostmask suffixes, "/024" and expanded IPv6 spellings parse too; one spelling only.
     canonical = str(network) if "/" in value else str(network.network_address)
     if value != canonical:
