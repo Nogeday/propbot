@@ -777,6 +777,13 @@ def test_loopback_or_private_proxy_is_accepted(text: str, network: str) -> None:
         ("::ffff:c0a8:100/120", "trusted_proxy_not_private"),
         ("::ffff:192.168.1.0/120", "trusted_proxy_not_private"),
         ("::ffff:0:0/96", "trusted_proxy_not_private"),  # the whole mapped range
+        # ... also with host bits set or a prefix shorter than the mapped range: the hint of
+        # the host-bits refusal would print the network in the interpreter's own spelling.
+        ("::ffff:127.0.0.1/104", "trusted_proxy_not_private"),
+        ("::ffff:7f00:1/104", "trusted_proxy_not_private"),
+        ("::ffff:c0a8:105/120", "trusted_proxy_not_private"),
+        ("::ffff:0:0/80", "trusted_proxy_not_private"),
+        ("::ffff:0:0/95", "trusted_proxy_not_private"),
         ("126.0.0.0/7", "trusted_proxy_not_private"),  # only half of it is loopback
         # a broad range would let any host inside it forge the header
         ("127.0.0.0/8", "trusted_proxy_too_broad"),
