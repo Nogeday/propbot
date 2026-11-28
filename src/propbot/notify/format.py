@@ -42,6 +42,11 @@ def fmt_money(amount: float, currency: str) -> str:
     return f"${number}" if currency == "USD" else f"{number} {currency}"
 
 
+def fmt_signed_money(amount: float, currency: str) -> str:
+    """Money that may be negative: a typographic minus (U+2212) in front, never a plus sign."""
+    return fmt_money(amount, currency) if amount >= 0 else "−" + fmt_money(-amount, currency)
+
+
 def fmt_percent(percent: float) -> str:
     """A value that is already a percentage, without padding zeros: 0.25 -> %0.25."""
     return "%" + f"{percent:.4f}".rstrip("0").rstrip(".")

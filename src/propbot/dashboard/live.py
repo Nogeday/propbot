@@ -2,7 +2,9 @@
 
 Everything the screen shows is computed here from the store, the venue profile and the
 risk config, into a tree of frozen dataclasses that `pages` renders and `/api/live`
-returns as JSON. Two rules shape it:
+returns as JSON. The account numbers (balance and its source, target progress, loss
+buffers) come from the pure `risk.account`; this module adds the Turkish words, the source
+labels and the bars. Two rules shape it:
 
 - Honesty: the bot sends no orders before Faz 3 and knows no fills, balance or P/L. Each
   number therefore carries the label of where it comes from (default from the profile,
@@ -14,9 +16,6 @@ returns as JSON. Two rules shape it:
   refresh never makes `serve` wait (ADR-0009); the view is built outside it.
 """
 
-import datetime as dt
-import json
-import math
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
@@ -27,12 +26,30 @@ from typing import Final
 
 import structlog
 
-from propbot.core.clock import utc_from_ms
-from propbot.core.propday import prop_day
-from propbot.notify.format import ISTANBUL, fmt_clock, fmt_date, fmt_money, fmt_price
+from propbot.notify.format import (
+    ISTANBUL,
+    fmt_clock,
+    fmt_date,
+    fmt_money,
+    fmt_price,
+    fmt_signed_money,
+)
+
+# `X as X` re-exports: `actions` and the tests take the snapshot names from this module.
+from propbot.risk.account import ManualSnapshot as ManualSnapshot
+from propbot.risk.account import (
+    account_figures,
+    current_prop_day,
+    daily_loss_limit_amount,
+    declared_daily_loss,
+    target_progress,
+    total_loss_buffer,
+)
+from propbot.risk.account import parse_snapshot as parse_snapshot
+from propbot.risk.account import snapshot_text as snapshot_text
 from propbot.risk.config import RiskConfig
 from propbot.risk.rules import daily_budget_amount
-from propbot.risk.venue import DailyLossBasis, MaxLossType, VenueProfile
+from propbot.risk.venue import VenueProfile
 from propbot.signals.heartbeat import DOWNTIME_THRESHOLD_MS
 from propbot.signals.processor import BUDGET_EPSILON, REFERENCE_LOOKBACK_MS
 from propbot.signals.report import OUTCOME_LABELS
@@ -60,7 +77,6 @@ SIGNAL_LOOKBACK_MS: Final = 7 * _DAY_MS
 FOLLOW_UP_WINDOW_MS: Final = REFERENCE_LOOKBACK_MS
 MODE_TEXT: Final = "signal — emir gönderilmez"
 _FLAG_CLEAR: Final = "0"
-_SNAPSHOT_VERSION: Final = 1
 
 DB_MISSING_TEXT: Final = "veritabanı yok — propbot serve hiç çalışmamış olabilir"
 DB_EMPTY_TEXT: Final = (
@@ -230,59 +246,6 @@ class StoreSource:
 
 
 # --------------------------------------------------------------------------------------------
-# Manually entered account snapshot (state key MANUAL_ACCOUNT, JSON)
-# --------------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ManualSnapshot:
-    balance: float
-    equity: float
-    day_start_balance: float | None
-    entered_at_ms: int
-
-
-def snapshot_text(snapshot: ManualSnapshot) -> str:
-    return json.dumps(
-        {
-            "v": _SNAPSHOT_VERSION,
-            "balance": snapshot.balance,
-            "equity": snapshot.equity,
-            "day_start_balance": snapshot.day_start_balance,
-            "entered_at_ms": snapshot.entered_at_ms,
-        },
-        allow_nan=False,
-        sort_keys=True,
-    )
-
-
-def _positive_finite(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError("not a number")
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
-        raise ValueError("not a positive finite number")
-    return number
-
-
-def parse_snapshot(text: str) -> ManualSnapshot:
-    """Read the stored snapshot; ValueError for anything the panel did not write."""
-    data = json.loads(text)
-    if not isinstance(data, dict) or data.get("v") != _SNAPSHOT_VERSION:
-        raise ValueError("unknown snapshot format")
-    entered = data.get("entered_at_ms")
-    if isinstance(entered, bool) or not isinstance(entered, int):
-        raise ValueError("entered_at_ms is not an integer")
-    day_start = data.get("day_start_balance")
-    return ManualSnapshot(
-        balance=_positive_finite(data.get("balance")),
-        equity=_positive_finite(data.get("equity")),
-        day_start_balance=None if day_start is None else _positive_finite(day_start),
-        entered_at_ms=entered,
-    )
-
-
-# --------------------------------------------------------------------------------------------
 # One read transaction
 # --------------------------------------------------------------------------------------------
 
@@ -313,11 +276,6 @@ def flag_set(value: str | None) -> bool:
     Unreadable text counts as set, so a broken kill switch fails closed on this screen too.
     """
     return value is not None and value != _FLAG_CLEAR
-
-
-def current_prop_day(venue: VenueProfile, now_ms: int) -> dt.date:
-    reset = venue.daily_reset
-    return prop_day(utc_from_ms(now_ms), reset.zone, reset.time_of_day)
 
 
 def _worst(statuses: Sequence[OutboxStatus]) -> OutboxStatus | None:
@@ -551,43 +509,34 @@ def _ratio_text(fraction: float) -> str:
     return f"%{fraction * 100:.1f}"
 
 
-def _signed_money(amount: float, currency: str) -> str:
-    return fmt_money(amount, currency) if amount >= 0 else "−" + fmt_money(-amount, currency)
-
-
 def _clamp(fraction: float) -> float:
     return min(1.0, max(0.0, fraction))
 
 
 def _target_gauges(venue: VenueProfile, balance: float, source: str) -> tuple[Gauge, ...]:
     money = venue.account_currency
-    initial = venue.initial_balance
-    gained = balance - initial
-    gauges = []
-    phases = (("Faz 1", venue.profit_target_pct.phase1), ("Faz 2", venue.profit_target_pct.phase2))
-    for name, pct in phases:
-        if pct is None:
-            continue
-        target = initial * pct / 100.0
-        fraction = gained / target
-        gauges.append(
-            Gauge(
-                title=f"{name} kâr hedefi (%{pct:g} = {fmt_money(target, money)})",
-                fraction=_clamp(fraction),
-                value_text=(
-                    f"{_signed_money(gained, money)} / {fmt_money(target, money)} "
-                    f"({_ratio_text(fraction)})"
-                ),
-                source=source,
-            )
+    return tuple(
+        Gauge(
+            title=(
+                f"Faz {target.phase} kâr hedefi (%{target.target_pct:g} = "
+                f"{fmt_money(target.target_amount, money)})"
+            ),
+            fraction=_clamp(target.fraction),
+            value_text=(
+                f"{fmt_signed_money(target.gained, money)} / "
+                f"{fmt_money(target.target_amount, money)} ({_ratio_text(target.fraction)})"
+            ),
+            source=source,
         )
-    return tuple(gauges)
+        for target in target_progress(venue, balance)
+    )
 
 
 def _total_loss_gauge(venue: VenueProfile, balance: float, equity: float, source: str) -> Gauge:
     money = venue.account_currency
     title = f"Toplam kayıp tamponu (%{venue.max_loss_pct:g}, {venue.max_loss_type.value})"
-    if venue.max_loss_type is not MaxLossType.STATIC:
+    buffer = total_loss_buffer(venue, balance, equity)
+    if buffer is None:
         return Gauge(
             title=title,
             fraction=None,
@@ -595,21 +544,16 @@ def _total_loss_gauge(venue: VenueProfile, balance: float, equity: float, source
             source=source,
             warn=True,
         )
-    allowance = venue.initial_balance * venue.max_loss_pct / 100.0
-    floor = venue.initial_balance - allowance
-    # The lower of the two: an open loss counts against the floor before it is booked.
-    basis = min(balance, equity)
-    remaining = basis - floor
-    fraction = remaining / allowance
     return Gauge(
         title=title,
-        fraction=_clamp(fraction),
+        fraction=_clamp(buffer.fraction),
         value_text=(
-            f"kalan {_signed_money(remaining, money)} / {fmt_money(allowance, money)} "
-            f"({_ratio_text(fraction)}) · taban {fmt_money(floor, money)}"
+            f"kalan {fmt_signed_money(buffer.remaining, money)} / "
+            f"{fmt_money(buffer.allowance, money)} ({_ratio_text(buffer.fraction)}) · "
+            f"taban {fmt_money(buffer.floor, money)}"
         ),
         source=f"{source} · bakiye ve özsermayeden düşük olanı",
-        warn=fraction < 1 - WARN_USED_FRACTION,
+        warn=buffer.fraction < 1 - WARN_USED_FRACTION,
     )
 
 
@@ -618,7 +562,7 @@ def _ledger_gauges(
 ) -> tuple[Gauge, ...]:
     money = venue.account_currency
     budget = daily_budget_amount(risk, venue)
-    firm = venue.initial_balance * venue.daily_loss_limit_pct / 100.0
+    firm = daily_loss_limit_amount(venue)
     if used is None:
         return tuple(
             Gauge(
@@ -657,17 +601,14 @@ def _declared_daily(
     if snapshot is None or snapshot.day_start_balance is None:
         return None, "gün başı bakiyesi girilmedi: beyan edilen günlük kayıp hesaplanmıyor"
     if stale:
+        # Before any arithmetic: yesterday's declaration is not shown as today's loss.
         return None, "elle girilen değerler önceki prop gününden: bugün için yeniden gir"
+    declared = declared_daily_loss(venue, snapshot)
+    assert declared is not None  # a day-start balance was entered (checked above)
     money = venue.account_currency
-    limit = venue.initial_balance * venue.daily_loss_limit_pct / 100.0
-    loss = snapshot.day_start_balance - snapshot.equity
-    remaining = limit - loss
-    loss_text = _signed_money(loss, money)
     note = ""
     remaining_label = "kalan"
-    if venue.daily_loss_basis is DailyLossBasis.MAX_BALANCE_EQUITY_AT_RESET:
-        # The equity at the reset was not entered, so the firm's floor may be higher than
-        # the one computed from the balance: the remaining buffer is an upper bound.
+    if declared.upper_bound:
         remaining_label = "kalan en çok"
         note = (
             " · firma tabanı reset anındaki özsermayeye de bağlı: o bakiyeden yüksekse kalan "
@@ -676,14 +617,15 @@ def _declared_daily(
     return (
         Gauge(
             title=f"Beyan edilen günlük kayıp (limit %{venue.daily_loss_limit_pct:g} = "
-            f"{fmt_money(limit, money)})",
-            fraction=_clamp(loss / limit),
+            f"{fmt_money(declared.limit, money)})",
+            fraction=_clamp(declared.used_fraction),
             value_text=(
-                f"kayıp {loss_text} / {fmt_money(limit, money)} ({_ratio_text(loss / limit)}) · "
-                f"{remaining_label} {_signed_money(remaining, money)}"
+                f"kayıp {fmt_signed_money(declared.loss, money)} / "
+                f"{fmt_money(declared.limit, money)} ({_ratio_text(declared.used_fraction)}) · "
+                f"{remaining_label} {fmt_signed_money(declared.remaining, money)}"
             ),
             source=DECLARED_SOURCE + note,
-            warn=loss / limit >= WARN_USED_FRACTION,
+            warn=declared.used_fraction >= WARN_USED_FRACTION,
         ),
         "",
     )
@@ -699,33 +641,27 @@ def account_view(
     now_ms: int,
 ) -> AccountView:
     money = venue.account_currency
-    snapshot: ManualSnapshot | None = None
-    note = ""
-    if manual_text is not None:
-        try:
-            snapshot = parse_snapshot(manual_text)
-        except ValueError:
-            note = "elle girilen bakiye kaydı okunamadı; varsayılan gösteriliyor — yeniden gir"
+    figures = account_figures(venue, manual_text, now_ms)
+    snapshot = figures.snapshot
     if snapshot is None:
-        balance = equity = venue.initial_balance
         source = "varsayılan (venue profili initial_balance; gerçek bakiye bilinmiyor)"
-        stale = False
     else:
-        balance, equity = snapshot.balance, snapshot.equity
         source = f"elle girildi · {_stamp(snapshot.entered_at_ms)}"
-        stale = current_prop_day(venue, snapshot.entered_at_ms) != current_prop_day(venue, now_ms)
-        if stale:
+        if figures.stale:
             source += " · güncel değil (prop günü değişti)"
-    declared, declared_note = _declared_daily(venue, snapshot, stale)
+    note = ""
+    if figures.unreadable:
+        note = "elle girilen bakiye kaydı okunamadı; varsayılan gösteriliyor — yeniden gir"
+    declared, declared_note = _declared_daily(venue, snapshot, figures.stale)
     return AccountView(
-        balance_text=fmt_money(balance, money),
-        equity_text=fmt_money(equity, money),
+        balance_text=fmt_money(figures.balance, money),
+        equity_text=fmt_money(figures.equity, money),
         source=source,
         manual=snapshot is not None,
-        stale=stale,
+        stale=figures.stale,
         note=note,
-        targets=_target_gauges(venue, balance, source),
-        total_loss=_total_loss_gauge(venue, balance, equity, source),
+        targets=_target_gauges(venue, figures.balance, source),
+        total_loss=_total_loss_gauge(venue, figures.balance, figures.equity, source),
         ledger=_ledger_gauges(venue, risk, budget_used, budget_entries),
         declared_daily=declared,
         declared_daily_note=declared_note,
