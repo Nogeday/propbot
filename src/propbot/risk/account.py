@@ -20,7 +20,6 @@ arithmetic.
 
 import datetime as dt
 import json
-import math
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -30,6 +29,16 @@ from propbot.core.propday import prop_day
 from propbot.risk.venue import DailyLossBasis, MaxLossType, VenueProfile
 
 _SNAPSHOT_VERSION: Final = 1
+_SNAPSHOT_FIELDS: Final = frozenset(
+    {"v", "balance", "equity", "day_start_balance", "entered_at_ms"}
+)
+# The format cannot produce more than about 160 characters (three float literals and one
+# stamp). A longer record is not the panel's, and refusing it before decoding keeps the
+# decoder's work and its nesting depth small whatever the thread's stack is.
+_MAX_SNAPSHOT_CHARS: Final = 256
+# Above 2**53 hundredths a float can no longer tell one cent from the next: nothing typed
+# into a form with two decimals lies there.
+_MAX_AMOUNT: Final = 2**53 / 100
 # A stored instant must stay this far inside what datetime can hold. Showing it means a
 # zone shift (at most 14 hours) and one prop day in either direction, and that arithmetic
 # overflows at the two ends of the range.
@@ -60,41 +69,43 @@ def snapshot_text(snapshot: ManualSnapshot) -> str:
     )
 
 
-def _positive_finite(value: object) -> float:
+def _amount(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError("not a number")
-    try:
-        number = float(value)
-    except OverflowError as exc:  # an integer with more digits than a float can hold
-        raise ValueError("not a positive finite number") from exc
-    if not math.isfinite(number) or number <= 0:
-        raise ValueError("not a positive finite number")
-    return number
+    # Compared before float(): an integer of hundreds of digits overflows the conversion.
+    # NaN fails the comparison too.
+    if not 0 < value <= _MAX_AMOUNT:
+        raise ValueError("not a positive amount a float holds to the cent")
+    return float(value)
 
 
 def parse_snapshot(text: str) -> ManualSnapshot:
-    """Read the stored snapshot; ValueError for anything the panel did not write.
+    """Read the stored snapshot; ValueError for anything that is not the panel's format.
 
     Only ValueError: a record somebody edited by hand must read as unreadable, never take
-    down the screen or the command that shows it. Whatever is returned is safe to compute
-    and to display.
+    down the screen or the command that shows it. The format is strict (length, exactly
+    the five members, their types and ranges), so whatever is returned is safe to compute
+    and to display. A hand edit that keeps the format and changes a figure cannot be told
+    from a declaration: it is one.
     """
-    try:
-        data = json.loads(text)
-    except RecursionError as exc:  # brackets nested thousands deep
-        raise ValueError("snapshot is nested too deeply") from exc
-    if not isinstance(data, dict) or data.get("v") != _SNAPSHOT_VERSION:
+    if len(text) > _MAX_SNAPSHOT_CHARS:
+        raise ValueError("snapshot is longer than the format allows")
+    data = json.loads(text)
+    if not isinstance(data, dict) or set(data) != _SNAPSHOT_FIELDS:
         raise ValueError("unknown snapshot format")
-    entered = data.get("entered_at_ms")
+    version = data["v"]
+    if isinstance(version, bool) or not isinstance(version, int) or version != _SNAPSHOT_VERSION:
+        raise ValueError("unknown snapshot format")
+    entered = data["entered_at_ms"]
     if isinstance(entered, bool) or not isinstance(entered, int):
         raise ValueError("entered_at_ms is not an integer")
     if not _MIN_INSTANT_MS <= entered <= _MAX_INSTANT_MS:
         raise ValueError("entered_at_ms is not an instant a clock can show")
-    day_start = data.get("day_start_balance")
+    day_start = data["day_start_balance"]
     return ManualSnapshot(
-        balance=_positive_finite(data.get("balance")),
-        equity=_positive_finite(data.get("equity")),
-        day_start_balance=None if day_start is None else _positive_finite(day_start),
+        balance=_amount(data["balance"]),
+        equity=_amount(data["equity"]),
+        day_start_balance=None if day_start is None else _amount(day_start),
         entered_at_ms=entered,
     )
 

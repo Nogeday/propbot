@@ -52,8 +52,10 @@ RESETS = st.sampled_from(
 )
 # Any float an account of that size can show, not only whole cents.
 AMOUNTS = st.floats(min_value=0.01, max_value=10_000_000.0)
-# Everything the snapshot format accepts as an amount.
-POSITIVE = st.floats(min_value=0, exclude_min=True, allow_nan=False, allow_infinity=False)
+# Everything the snapshot format accepts as an amount: positive, and at most 2**53
+# hundredths, the last value at which a float still tells one cent from the next.
+LARGEST_AMOUNT = 90_071_992_547_409.92
+POSITIVE = st.floats(min_value=0, exclude_min=True, max_value=LARGEST_AMOUNT)
 # Instants a clock can hand out: 2000-01-01 .. 2100-01-01 UTC, epoch milliseconds.
 INSTANTS = st.integers(946_684_800_000, 4_102_444_800_000)
 # Every instant a snapshot may carry: two days inside what datetime can hold
@@ -82,7 +84,9 @@ VALID_TEXTS = st.builds(
 ).map(snapshot_text)
 # The same text with one amount replaced by a number that is no amount: the values that
 # would break the figures if a refusal went missing, drawn often enough to be noticed.
-NOT_AMOUNTS = st.sampled_from([0, 0.0, -0.0, -1, -0.01, math.nan, math.inf, -math.inf])
+NOT_AMOUNTS = st.sampled_from(
+    [0, 0.0, -0.0, -1, -0.01, math.nan, math.inf, -math.inf, 1e14, 10**30, 1.7976931348623157e308]
+)
 NON_AMOUNT_TEXTS = st.builds(
     lambda text, field, value: json.dumps(json.loads(text) | {field: value}),
     VALID_TEXTS,

@@ -155,13 +155,16 @@ def test_snapshot_text_refuses_a_number_json_cannot_hold(value: float) -> None:
 
 _FORMAT = "unknown snapshot format"
 _NOT_A_NUMBER = "not a number"
-_NOT_POSITIVE = "not a positive finite number"
+_NOT_AN_AMOUNT = "not a positive amount a float holds to the cent"
+_TOO_LONG = "snapshot is longer than the format allows"
+# 2**53 hundredths: above it a float cannot tell one cent from the next.
+LARGEST_AMOUNT = 90_071_992_547_409.92
 _NOT_AN_INSTANT = "entered_at_ms is not an integer"
 _NOT_SHOWABLE = "entered_at_ms is not an instant a clock can show"
 # Two days inside what datetime can hold: 0001-01-03T00:00:00Z and 9999-12-29T23:59:59.999Z.
 FIRST_SHOWABLE_MS = -62_135_424_000_000
 LAST_SHOWABLE_MS = 253_402_127_999_999
-# Far beyond the depth at which the JSON decoder gives up.
+# Far beyond the depth at which the JSON decoder gives up, and far longer than the format.
 NESTED_TOO_DEEP = "[" * 100_000
 
 
@@ -185,20 +188,24 @@ NESTED_TOO_DEEP = "[" * 100_000
         pytest.param(stored(balance=[104000.0]), _NOT_A_NUMBER, id="balance in a list"),
         pytest.param(stored(balance=None), _NOT_A_NUMBER, id="balance null"),
         pytest.param(stored(equity=None), _NOT_A_NUMBER, id="equity null"),
-        pytest.param(stored_without("balance"), _NOT_A_NUMBER, id="balance missing"),
-        pytest.param(stored_without("equity"), _NOT_A_NUMBER, id="equity missing"),
-        pytest.param(stored(balance=0), _NOT_POSITIVE, id="balance zero"),
-        pytest.param(stored(equity=0.0), _NOT_POSITIVE, id="equity zero"),
-        pytest.param(stored(day_start_balance=0), _NOT_POSITIVE, id="day start zero"),
-        pytest.param(stored(balance=-104000.0), _NOT_POSITIVE, id="balance negative"),
-        pytest.param(stored(equity=-0.01), _NOT_POSITIVE, id="equity negative"),
-        pytest.param(stored(day_start_balance=-1), _NOT_POSITIVE, id="day start negative"),
-        pytest.param(stored(balance=math.nan), _NOT_POSITIVE, id="balance NaN"),
-        pytest.param(stored(equity=math.inf), _NOT_POSITIVE, id="equity Infinity"),
-        pytest.param(stored(day_start_balance=-math.inf), _NOT_POSITIVE, id="day start -Infinity"),
+        pytest.param(stored_without("balance"), _FORMAT, id="balance missing"),
+        pytest.param(stored_without("equity"), _FORMAT, id="equity missing"),
+        pytest.param(stored_without("day_start_balance"), _FORMAT, id="day start missing"),
+        pytest.param(stored(pad="x"), _FORMAT, id="a member the panel never writes"),
+        pytest.param(stored(v=True), _FORMAT, id="version true"),
+        pytest.param(stored(v=1.0), _FORMAT, id="version 1.0"),
+        pytest.param(stored(balance=0), _NOT_AN_AMOUNT, id="balance zero"),
+        pytest.param(stored(equity=0.0), _NOT_AN_AMOUNT, id="equity zero"),
+        pytest.param(stored(day_start_balance=0), _NOT_AN_AMOUNT, id="day start zero"),
+        pytest.param(stored(balance=-104000.0), _NOT_AN_AMOUNT, id="balance negative"),
+        pytest.param(stored(equity=-0.01), _NOT_AN_AMOUNT, id="equity negative"),
+        pytest.param(stored(day_start_balance=-1), _NOT_AN_AMOUNT, id="day start negative"),
+        pytest.param(stored(balance=math.nan), _NOT_AN_AMOUNT, id="balance NaN"),
+        pytest.param(stored(equity=math.inf), _NOT_AN_AMOUNT, id="equity Infinity"),
+        pytest.param(stored(day_start_balance=-math.inf), _NOT_AN_AMOUNT, id="day start -Infinity"),
         pytest.param(
             '{"v": 1, "balance": 1e999, "equity": 1, "day_start_balance": 1, "entered_at_ms": 1}',
-            _NOT_POSITIVE,
+            _NOT_AN_AMOUNT,
             id="balance 1e999",
         ),
         pytest.param(stored(entered_at_ms=1.5), _NOT_AN_INSTANT, id="entered 1.5"),
@@ -206,18 +213,24 @@ NESTED_TOO_DEEP = "[" * 100_000
         pytest.param(stored(entered_at_ms=str(NOW_MS)), _NOT_AN_INSTANT, id="entered as text"),
         pytest.param(stored(entered_at_ms=True), _NOT_AN_INSTANT, id="entered true"),
         pytest.param(stored(entered_at_ms=None), _NOT_AN_INSTANT, id="entered null"),
-        pytest.param(stored_without("entered_at_ms"), _NOT_AN_INSTANT, id="entered missing"),
-        # An integer of 401 digits: float() itself overflows on it.
-        pytest.param(stored(balance=10**400), _NOT_POSITIVE, id="balance beyond any float"),
-        pytest.param(stored(equity=10**400), _NOT_POSITIVE, id="equity beyond any float"),
+        pytest.param(stored_without("entered_at_ms"), _FORMAT, id="entered missing"),
+        # An integer of 31 digits: far beyond what holds cents, and compared without float().
+        pytest.param(stored(balance=10**30), _NOT_AN_AMOUNT, id="balance of 31 digits"),
+        pytest.param(stored(equity=10**30), _NOT_AN_AMOUNT, id="equity of 31 digits"),
+        pytest.param(stored(day_start_balance=10**30), _NOT_AN_AMOUNT, id="day start of 31 digits"),
         pytest.param(
-            stored(day_start_balance=10**400), _NOT_POSITIVE, id="day start beyond any float"
+            stored(balance=math.nextafter(LARGEST_AMOUNT, math.inf)),
+            _NOT_AN_AMOUNT,
+            id="balance one float above the largest amount",
         ),
+        # An integer of 401 digits overflows float(); the text is too long before that matters.
+        pytest.param(stored(balance=10**400), _TOO_LONG, id="balance of 401 digits"),
+        pytest.param(stored(entered_at_ms=10**400), _TOO_LONG, id="entered of 401 digits"),
         pytest.param(stored(entered_at_ms=10**17), _NOT_SHOWABLE, id="entered in year 3170843"),
         pytest.param(
             stored(entered_at_ms=-(10**17)), _NOT_SHOWABLE, id="entered long before year 1"
         ),
-        pytest.param(stored(entered_at_ms=10**400), _NOT_SHOWABLE, id="entered beyond any float"),
+        pytest.param(stored(entered_at_ms=10**30), _NOT_SHOWABLE, id="entered of 31 digits"),
         pytest.param(
             stored(entered_at_ms=LAST_SHOWABLE_MS + 1), _NOT_SHOWABLE, id="entered 1 ms too late"
         ),
@@ -247,13 +260,44 @@ def test_parse_snapshot_refuses_text_that_is_not_json(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    [NESTED_TOO_DEEP, '{"v": 1, "balance": ' + NESTED_TOO_DEEP],
-    ids=["the whole text", "inside a field"],
+    [
+        NESTED_TOO_DEEP,
+        '{"v": 1, "balance": ' + NESTED_TOO_DEEP,
+        stored() + " " * (257 - len(stored())),
+        stored(pad="x" * 300),
+    ],
+    ids=["nested without end", "nested inside a field", "one character too long", "padded"],
 )
-def test_parse_snapshot_refuses_absurd_nesting_like_any_other_text(text: str) -> None:
-    # The decoder raises RecursionError here; callers only expect ValueError.
-    with pytest.raises(ValueError, match=r"^snapshot is nested too deeply$"):
+def test_parse_snapshot_refuses_a_text_longer_than_the_format(text: str) -> None:
+    # Before decoding: nesting this deep makes the decoder raise RecursionError, which the
+    # callers do not expect, and a padded record would be decoded on every refresh.
+    with pytest.raises(ValueError, match=f"^{re.escape(_TOO_LONG)}$"):
         parse_snapshot(text)
+
+
+def test_the_longest_text_the_format_allows_is_256_characters() -> None:
+    padded = stored() + " " * (256 - len(stored()))
+
+    assert len(padded) == 256
+    assert parse_snapshot(padded) == VALID_SNAPSHOT
+
+
+def test_the_format_itself_stays_far_below_that_length() -> None:
+    # The longest float literals there are (23 characters) and the longest stamp.
+    longest = ManualSnapshot(
+        balance=2.2250738585072014e-308,
+        equity=2.2250738585072014e-308,
+        day_start_balance=2.2250738585072014e-308,
+        entered_at_ms=FIRST_SHOWABLE_MS,
+    )
+
+    assert len(snapshot_text(longest)) == 159
+    assert parse_snapshot(snapshot_text(longest)) == longest
+
+
+def test_the_largest_amount_a_snapshot_may_carry() -> None:
+    assert LARGEST_AMOUNT == 2**53 / 100
+    assert parse_snapshot(stored(balance=LARGEST_AMOUNT)).balance == LARGEST_AMOUNT
 
 
 @pytest.mark.parametrize("entered_at_ms", [FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS])
