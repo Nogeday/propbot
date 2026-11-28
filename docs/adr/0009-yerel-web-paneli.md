@@ -119,3 +119,10 @@ Karar metni değişmedi; uygulanan panel (`src/propbot/dashboard/`) şu noktalar
   `::1`) kabul eder, varsayılan `127.0.0.1`, başka adreste dinleme seçeneği yoktur. Karar 2'deki
   `Referrer-Policy: same-origin` kullanıcının altı kararı arasında değildir; ayrı bir karar verilmedi, teslimat bütün
   olarak onaylandığı için aynen durur.
+
+## Uygulama notu (2026-11-28)
+
+Karar metni değişmedi. Karar 5'teki hesap (hedef ilerlemesi, toplam kayıp tamponu, beyan edilen günlük kayıp, elle
+girilen kaydın okunması) `src/propbot/risk/account.py`'ye taşındı ve Telegram `/bakiye` ile ortaktır (ADR-0011);
+`live` sözcükleri, kaynak etiketlerini ve çubukları üretir. Panelin çıktısı değişmedi. Ayrı bir düzeltmeyle, panelin
+yazmadığı (elle bozulmuş) bir bakiye kaydı artık canlı ekranı düşürmez: "okunamadı" notuyla varsayılan gösterilir.

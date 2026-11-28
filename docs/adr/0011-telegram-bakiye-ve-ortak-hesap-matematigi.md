@@ -1,0 +1,84 @@
+# ADR-0011 — Telegram `/bakiye`: beyan edilen hesap rakamları ve tek kopya hesap matematiği
+
+Durum: uygulandı; kullanıcı onayı bekliyor · 2026-11-28 · İstek: Oğuz (2026-11-13: Telegram modülü ve yerel panel
+isteği; "önce kısa bir plan çıkar ve onayımı beklemeden doğrudan uygula") · İlgili: SPEC §5.4, §6.8, §8.1; değişmez
+kurallar 1, 6, 7, 10; ADR-0005, ADR-0009
+
+## Bağlam
+
+Kullanıcının 2026-11-13 tarihli isteği iki arayüz katmanı istiyordu: bir Telegram modülü (işlem açılış/kapanış
+mesajları R ve $ olarak, güncel bakiye, kalan FTMO günlük/toplam kayıp tamponu yüzde olarak, devre kesici uyarıları;
+`/durum`, `/bakiye` ve acil `/kapat` komutları) ve bir yerel panel (bakiye, Faz 1/Faz 2 ilerlemesi, tamponlar, son
+işlemler, Monte Carlo özeti; "Telegram Test Mesajı Gönder" ve "Acil Kapat (Flatten)" düğmeleri).
+
+İsteğin büyük kısmı 2026-11-13 ile 2026-11-20 arasında başka oturumlarda, Faz 1 ve Faz 2'nin parçası olarak yapıldı
+ve 2026-11-19'da onaylandı (SPEC §5.4, §6.8; ADR-0009). 2026-11-28'de istek, `main`'deki kodla madde madde
+karşılaştırıldı (altı okuyucu, bir sentez, iki bağımsız doğrulayıcı). Sonuç:
+
+- **Var:** tek yetkili sohbet, token'ın loglardan uzak tutulması, `/durum`; panelde bakiye, Faz 1/Faz 2 hedef
+  ilerlemesi, günlük ve toplam tampon, sinyalden türetilen işlemler, Monte Carlo kartı, "Telegram Durum/Test Özeti
+  Gönder", "Acil Kapat (KILL)".
+- **Yoktu, kayıtlı bir karar da yoktu:** `/bakiye` ve kalan tamponların Telegram'da raporlanması. Bu ADR'nin konusu.
+- **Yok ve şimdi yazılamaz:** aşağıda "Yapılmayanlar".
+
+Panelde tampon hesabı ile Türkçe metin aynı fonksiyonlardaydı (`dashboard/live.py`). `dashboard` zaten `notify`'ı içe
+aktardığı için Telegram komutu panelden içe aktaramaz.
+
+## Seçenekler
+
+- **Hesap nerede dursun:** (A) `notify`, `dashboard`'ı içe aktarsın: döngüsel bağımlılık. (B) Hesap komut modülüne
+  kopyalansın: prop kuralı matematiğinin iki kopyası zamanla ayrışır. (C) **Sayıyı üreten saf fonksiyonlar alt
+  katmana (`risk/`) insin, iki arayüz yalnızca biçimlendirsin.**
+- **`/bakiye` neyi raporlasın:** (A) ölçülmüş değerleri: Faz 3'teki MT5 köprüsü olmadan yok. (B) **Panelin gösterdiği
+  beyan edilmiş / varsayılan değerleri, kaynağının etiketiyle.** (C) Faz 3'e kadar hiçbir şey.
+- **Bozuk kayıt:** (A) olduğu gibi bırak: elle bozulmuş bir kayıt paneli açılmaz hâle getiriyordu. (B) **Okuyan
+  fonksiyon panelin yazmadığı her şeyi reddetsin, ekran "okunamadı" desin.**
+
+## Karar
+
+1. **`src/propbot/risk/account.py`, saf modül** (biçimlendirme, G/Ç ve saat yok; `notify`, `dashboard`, `signals`,
+   `store` içe aktarılmaz, bir test bunu tarar): saklanan kayıt (`ManualSnapshot`, `snapshot_text`,
+   `parse_snapshot`), `current_prop_day`, `account_figures` (varsayılan ya da beyan; güncel değil; okunamadı),
+   `target_progress`, `total_loss_buffer`, `daily_loss_limit_amount`, `declared_daily_loss`. Kural değerleri yalnızca
+   venue profilinden gelir (kural 10). `dashboard/live.py` sayıları buradan alır; sözcükler, kaynak etiketleri ve
+   çubuklar onda kalır. Firmanın günlük limit tutarı artık tek yerde hesaplanır.
+2. **`/bakiye`, salt-okunur Telegram komutu.** Yanıt: bakiye ve özsermaye ile kaynağı; Faz 1 / Faz 2 hedef
+   ilerlemesi; toplam kayıp tamponundan kalan (tutar ve yüzde, taban); gün başı bakiyesi beyan edildiyse firmanın
+   günlük limitinden kalan (tutar ve yüzde, kayıp); botun kendi günlük bütçe defteri. Değer almaz: beyan panelden
+   girilir. Tek veritabanı işlemi, hiçbir şey yazmaz; her yaşta yanıtlanır; BEKLEMEDE kopyada öbür rapor komutları
+   gibi reddedilir. Emir kodu yoktur.
+3. **Dürüstlük kuralı aynen geçerlidir** (ADR-0009 madde 5): bakiye "varsayılan" ya da "elle girildi · tarih"
+   etiketiyle, prop günü değiştiyse "güncel değil" ekiyle yazılır; günlük satır "beyan" der; günlük kayıp bazı
+   reset anındaki özsermayeye de bağlıysa kalan "en çok" diye yazılır; her yanıt "Bu değerler ölçüm değildir …"
+   cümlesiyle biter. Güncel olmayan bir beyandan günlük kayıp hesaplanmaz.
+4. **Biçim:** negatif oran, para tutarlarındaki tipografik eksiyle ve yüzde işaretinin önünde yazılır (`−%10`);
+   sıfıra yuvarlanan oran ya da tutar işaret taşımaz. Bu yalnızca Telegram yanıtı içindir; panel metni değişmedi.
+5. **Bozuk kayıt "okunamadı"dır.** `parse_snapshot` panelin yazmadığı her kaydı `ValueError` ile reddeder: float'a
+   sığmayan tam sayı tutar, `datetime`'ın tutabildiği aralığın iki gün içerisinde olmayan zaman damgası (gösterim en
+   çok 14 saatlik bir dilim kayması ve her iki yönde bir prop günü ekler), binlerce iç içe parantez. Önceden bunlar
+   başka istisnalarla panelin canlı ekranını (kaydı düzeltecek formun bulunduğu sayfayı) düşürüyordu.
+
+## Sonuçlar
+
+- Panelin çıktısı yeniden düzenlemede değişmedi: gerçek uygulama eski ve yeni kaynakla 490 yanıtta bayt bayt aynı
+  çıktıyı verdi; `account_view` eski modülle 270.701 durumda karşılaştırıldı (kenar değerler, rastgele, uç
+  sondalar; ham float'lar bit bit) ve tek fark, `datetime`'ın tutamadığı zaman damgalarında, iki sürümün de hata
+  verdiği yerde hata türüydü. Madde 5 bunun üstüne bilinçli bir davranış değişikliğidir (ayrı commit).
+- `/bakiye` ile panel aynı fonksiyonlardan beslenir: aynı beyan, aynı sayılar. İki küçük metin farkı bilerek var:
+  güncel olmayan ve gün başı bakiyesi taşımayan bir beyanda panel "gün başı bakiyesi girilmedi", Telegram "önceki
+  prop gününden … yeniden gir" der; madde 4'teki biçim yalnızca Telegram'dadır (açık bulgu 91, 92).
+- Değerler kullanıcının beyanıdır; yanlış girilirse yanlıştır. Faz 3'te köprünün hesap raporu aynı fonksiyonları
+  ölçülmüş değerlerle besleyecek ve elle giriş kalkacak (ADR-0009).
+- Telegram'ın komut kümesi bir salt-okunur komutla büyüdü (SPEC §5.4; yardım metni ve testte sabitlenen küme).
+
+## Yapılmayanlar (2026-11-13 isteğinden) ve nedenleri
+
+| İstek | Durum | Neden / ne açar |
+|---|---|---|
+| `/kapat` ve "Acil Kapat (Flatten)": tüm pozisyonları kapat | yazılmadı | Emir gönderen koddur; `CLAUDE.md`: "Faz 3'e geç" denmeden yazılmaz. Bugün `/kill <PIN>` ve paneldeki "Acil Kapat (KILL)" yalnızca yeni giriş sinyallerini keser (ADR-0009 madde 8); SPEC §11, pozisyon kapatmayı Faz 3'te `/kill`'e bağlar |
+| İşlem açılış / kapanış mesajı, R ve $ sonuçla | yazılmadı | Dolum bilgisi ister; bot Faz 3 köprüsüne kadar dolum bilmez (ADR-0005). Bugün `[SİNYAL]` mesajı risk tutarını ve hedefin R katını taşır |
+| Kayba dayalı devre kesici uyarıları | yazılmadı | Gerçekleşen kayıp ister (Faz 3 risk motoru, SPEC §8.1). Bugünkü otomatik fren (günlük risk bütçesi) ve fail-closed durumlar `[SİNYAL — ATLA]` / `[ALARM]` ile bildirilir |
+| `TELEGRAM_CHAT_ID` adı | değişmedi | Depodaki ad baştan beri `TELEGRAM_ALLOWED_CHAT_ID` (SPEC §5.4, `.env.example`). İkinci ad kabul etmek sır okuma kodunda bir karar ister |
+| `src/propbot/ui/` | değişmedi | Panel `src/propbot/dashboard/` altında teslim edildi ve onaylandı (ADR-0009 madde 9) |
+| Panelden doğrudan "Telegram Test Mesajı" | değişmedi | Panel bot token'ını kullanmaz; "Telegram Durum/Test Özeti Gönder" giden kutusuna yazar ve çalışan `serve` gönderir (ADR-0009 madde 7) |
+| Ölçülmüş bakiye, faz bilgisi, işlem günü sayacı | yok | Köprü olmadan ölçülemez; panel beyan edilen bakiyeyi gösterir. Hangi fazda olunduğu ve asgari işlem günü ilerlemesi gösterilmez (karar gerekir) |

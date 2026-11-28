@@ -884,6 +884,62 @@ görülen açık bulgu 86 (panelin "Koşu türü" satırı) aynı gün düzeltil
   `ruff check` ve `mypy --strict` (77 kaynak dosya) temiz.
 - Faz 2 test dosyaları SPEC §10'da maddelere göre listelidir.
 
+## Telegram `/bakiye`, tek kopya hesap matematiği ve iki düzeltme (2026-11-28)
+
+Kullanıcının 2026-11-13 tarihli arayüz isteği (Telegram modülü + yerel panel; "önce kısa plan, onay beklemeden
+uygula") `main`'deki kodla madde madde karşılaştırıldı: altı okuyucu, bir sentez, iki bağımsız doğrulayıcı. İsteğin
+büyük kısmı Faz 1 ve Faz 2'de zaten teslim edilmişti (SPEC §5.4, §6.8; ADR-0009). Eksik olup hakkında kayıtlı karar
+bulunmayan tek somut parça `/bakiye` ve kalan FTMO tamponlarının Telegram'da raporlanmasıydı; o yapıldı. Emir
+gerektiren ve dolum bilgisi isteyen maddeler yazılmadı (ADR-0011 "Yapılmayanlar"; açık bulgu 89). Karar kaydı:
+`docs/adr/0011-telegram-bakiye-ve-ortak-hesap-matematigi.md`. **Kullanıcı onayı bekliyor.**
+
+Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c30405f` bozuk kayıt · `1d76145` `/bakiye`.
+
+### Ortak hesap modülü (`src/propbot/risk/account.py`) — `b43227a`
+- Panelin hesabı (hedef ilerlemesi, toplam kayıp tamponu, beyan edilen günlük kayıp, elle girilen kaydın okunması)
+  biçimlendirmeden ayrıldı ve saf bir modüle taşındı; `dashboard/live.py` sayıları oradan alır. Firmanın günlük limit
+  tutarı tek fonksiyondadır (`daily_loss_limit_amount`). `notify/format.py`'ye `fmt_signed_money` eklendi.
+- **Panel çıktısı değişmedi.** Kanıt: gerçek uygulama eski ve yeni kaynakla 490 yanıtta (5 venue varyantı × 16
+  saklı durum × defterli/deftersiz) bayt bayt aynı; `account_view` eski modülle 270.701 durumda karşılaştırıldı (ham
+  float'lar bit bit) ve tek fark, `datetime`'ın tutamadığı zaman damgalarında, iki sürümün de hata verdiği yerde hata
+  türü. Var olan testlerin hepsi değişmeden geçti.
+- Testler: `tests/unit/test_risk_account.py`, `tests/property/test_risk_account_props.py`; modülün `notify`,
+  `dashboard`, `signals`, `store`, `backtest` içe aktarmadığını tarayan test.
+
+### Bozuk bakiye kaydı (`risk/account.py`) — `c30405f`
+- Durum tablosundaki elle girilmiş bakiye kaydı elle bozulursa (float'a sığmayan tutar, `datetime` aralığı dışında
+  zaman damgası, binlerce iç içe parantez) `parse_snapshot` `ValueError` yerine başka istisna veriyor, panelin canlı
+  ekranı (kaydı düzeltecek formun sayfası) açılmıyordu. Artık hepsi reddedilir ve ekran "okunamadı" notuyla
+  varsayılanı gösterir. Zaman damgası `datetime` aralığının iki gün içerisinde olmalıdır. Panel böyle bir kayıt
+  yazmaz; yalnızca elle düzenleme üretir.
+
+### `/bakiye` (`src/propbot/notify/commands.py`) — `1d76145`
+- Salt-okunur komut; SPEC §5.4'e ve yardım metnine eklendi. Yanıt örneği (gerçek FTMO profili, panelden beyan):
+```
+[BAKİYE] 17:30:05 TR · ftmo_2step_100k
+Bakiye $101850 · özsermaye $101420.50 — elle girildi · 2026-11-28 17:10 TR
+Faz 1 hedefi (%10 = $10000): $1850 / $10000 (%18.5)
+Faz 2 hedefi (%5 = $5000): $1850 / $5000 (%37)
+Toplam kayıp tamponu (%10): kalan $11420.50 / $10000 (%114.2) · taban $90000 · bakiye ve özsermayeden düşük olanına göre
+Günlük kayıp tamponu (%5 = $5000), beyan: kalan $4120.50 / $5000 (%82.4) · kayıp $879.50
+Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı
+Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; bakiyeyi panelden elle girersin (propbot dashboard).
+```
+- Beyan yoksa bakiye "varsayılan (venue profili …)" etiketiyle gelir ve günlük satır "gün başı bakiyesi girilmedi,
+  hesaplanmıyor" der. Prop günü değiştiyse bakiye "güncel değil" ekini alır ve günlük kayıp hesaplanmaz.
+- Tek işlem, yazma yok; her yaşta yanıtlanır; BEKLEMEDE kopyada reddedilir; değer verilirse yalnızca kullanım metni
+  döner. PIN kuralları değişmedi (6+ haneli sayı taşıyan mesaj silinir, sayı yinelenmez).
+
+### Güvenilen vekil doğrulayıcısı (`src/propbot/signals/tvconfig.py`) — `e7d763d`
+- Bu makinedeki CPython 3.12.16, IPv4-eşlemeli IPv6 adresini eski 3.12 yamalarından farklı yazıyor
+  (`::ffff:127.0.0.1` / `::ffff:7f00:1`). Doğrulayıcı "tek yazım" kuralını `str()` ile karşılaştırdığı için ret
+  **nedeni** yorumlayıcıya göre değişiyor ve iki test düşüyordu (7020 geçti, 2 düştü). Adres iki durumda da
+  reddediliyordu; açık yoktu. Eşlemeli adres artık türüne göre, tek nedenle (`trusted_proxy_not_private`) reddedilir.
+
+### Testler
+- Test sayısı (2026-11-28, tüm paket, bu makine, CPython 3.12.16): 7236 geçti, 0 atlandı — `uv run pytest -q`;
+  `ruff check`, `ruff format --check` ve `mypy --strict` (78 kaynak dosya) temiz.
+
 ## Açık bulgular
 
 Durum (2026-11-16): 1, 3–11, 24, 31, 32, 33, 45, 46, 47, 51 ve 53 kapandı; 2, 15, 16 ve 23 kısmen. 12–23 ve 25–30 açık
@@ -896,6 +952,9 @@ Durum (2026-11-19, kullanıcı kararları): 72 kabul edildi ve 82 çözüldü (i
 güvenli sapma" olarak onaylandı; 74'teki erteleme onaylandı. 86 kararların uygulanması sırasında eklendi ve aynı gün
 düzeltildi (F2-62). 87 son bağımsız denetimde eklendi; kullanıcı 2026-11-20'de karar verdi ve aynı gün çözüldü
 (F2-72). 88 bu düzeltmenin denetiminde eklendi (önceden beri var, düşük öncelik).
+
+Durum (2026-11-28): 89–97 `/bakiye` çalışmasından ve 2026-11-13 arayüz isteğinin açık analizinden. 89 kullanıcı kararı
+bekliyor; 90–97 düşük öncelikli gözlemler.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1233,3 +1292,34 @@ düzeltildi (F2-62). 87 son bağımsız denetimde eklendi; kullanıcı 2026-11-2
     kapalıyken (`propbot … >&-`) hata satırı yazıldıktan sonra `cli.py`'deki flush `AttributeError` dökümüyle biter
     (çıkış kodu 1); stderr kapalıyken hata satırı stdout'a gider; `2>/dev/full` sessizce 1 döner. Bütün komutlar
     için geçerlidir, hiçbir durumda rapor yazılmaz. Etkileşimli kullanımda ve systemd altında görülmez; düzeltilmedi.
+
+89. **2026-11-13 arayüz isteğinin yapılmayan maddeleri (2026-11-28, karar gerekir):** (a) `/kapat` ve panelde "Acil
+    Kapat (Flatten)": emir gönderen koddur, "Faz 3'e geç" denmeden yazılmaz; bugün `/kill` ve "Acil Kapat (KILL)" yalnızca
+    yeni girişleri keser. (b) İşlem açılış/kapanış mesajı (R ve $ sonuç) ve kayba dayalı devre kesici uyarıları: dolum
+    ve gerçekleşen kayıp ister (Faz 3). (c) `TELEGRAM_CHAT_ID` adı: depo `TELEGRAM_ALLOWED_CHAT_ID` kullanır, ikinci ad
+    okunmaz ve yanlış ad için ipucu verilmez. (d) `src/propbot/ui/` yerine `dashboard/`; doğrudan "Telegram Test Mesajı"
+    yerine giden kutusuyla "Telegram Durum/Test Özeti Gönder". (e) Panelde hangi fazda olunduğu ve asgari işlem günü
+    (4) ilerlemesi gösterilmiyor. Ayrıntı ve nedenler: ADR-0011.
+90. **Panel `--host` başka loopback adreslerini de kabul ediyor (2026-11-28, okuyarak; çalıştırılmadı):** `127.0.0.2`
+    gibi bir adres `is_loopback_host` denetimini geçer, ama `Host` izin listesi yalnızca `127.0.0.1`, `localhost` ve
+    `[::1]` içerir; o adreste açılan panel her isteğe 421 verir. Güvenli yöndedir (hiçbir şey açılmaz); SPEC §6.8
+    yalnızca iki adresi sayar.
+91. **Panel ile `/bakiye` arasında iki metin farkı (2026-11-28):** güncel olmayan ve gün başı bakiyesi taşımayan bir
+    beyanda panel "gün başı bakiyesi girilmedi", Telegram "önceki prop gününden … yeniden gir" der. İkisinde de "önceki
+    prop gününden" ifadesi, sunucu saati geri alınıp kayıt ileri tarihli kaldığında da çıkar.
+92. **Panelde işaretli sıfır (2026-11-28, kozmetik):** sıfıra yuvarlanan negatif bir tutar ya da oran panelde "−$0" /
+    "%-0.0" olarak görünebilir (ör. limit tam dolduğunda float kalıntısı). Telegram yanıtında düzeltildi; panel metni
+    yeniden düzenlemede bayt bayt korunduğu için dokunulmadı.
+93. **`parse_snapshot` iki zararsız hoşgörü taşıyor (2026-11-28):** `"v": true` ve `"v": 1.0` sürüm 1 sayılır;
+    `day_start_balance` anahtarı hiç yoksa "girilmedi" okunur. Panel ikisini de yazmaz.
+94. **Prop günü hesabının ikinci kopyası (2026-11-28):** `signals/processor.py`'deki `current_prop_day(config, now_ms)`
+    ile `risk/account.py`'deki `current_prop_day(venue, now_ms)` aynı kuralı iki yerde uygular.
+95. **CPython yama sürümü sabit değil (2026-11-28, karar gerekir):** `.python-version` `3.12` der; uv o anda en yeni
+    3.12 yamasını kurar. `e7d763d`'deki iki test bu yüzden bir makinede geçip öbüründe düşüyordu. Yama sürümünü
+    sabitlemek (ör. `3.12.16`) ya da testleri birden çok yamada koşmak bir karardır.
+96. **Testlerde genel ağ engeli yok (2026-11-28):** her Telegram testi sahte isteği (`FakeRequest`) kendisi takar;
+    takmayı unutan yeni bir test gerçek istemciye düşer. Bağımlılık eklemeden, loopback dışı bağlantıyı reddeden bir
+    `conftest.py` fixture'ı bunu kapatır; yapılmadı (istenmedi).
+97. **"Sıfır yapay zekâ tokenı" testle korunmuyor (2026-11-28):** çalışan bot ve panelde model/SDK çağrısı yoktur
+    (tarandı: `src/`, `pyproject.toml`, `uv.lock`), ama bunu zorlayan bir içe aktarma taraması yok; panel için
+    ADR-0009 madde 3'te yazılıdır, Telegram katmanı için ayrı bir cümle yoktur.

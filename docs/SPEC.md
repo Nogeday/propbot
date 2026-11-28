@@ -1,6 +1,7 @@
 # PropBot — Teknik Spesifikasyon
 
-Sürüm 0.4 · 2026-11-19 (Faz 2 uygulandığı hâliyle; 2026-11-19 kullanıcı kararları işlendi) · Sahibi: Oğuz
+Sürüm 0.4 · 2026-11-19 (Faz 2 uygulandığı hâliyle; 2026-11-19 kullanıcı kararları işlendi; 2026-11-28: `/bakiye`,
+ADR-0011) · Sahibi: Oğuz
 `CLAUDE.md`'nin ayrıntısıdır. Sayı içeren her prop kuralı **VERIFY** etiketlidir: kullanılmadan önce firmanın
 resmi sayfasından doğrulanır ve venue profilindeki `rules_verified_at` güncellenir.
 
@@ -519,14 +520,22 @@ id {signal_id} · bar {NY saati} NY / {TR saati} TR
   partideki komutlar işlenir, kullanıcıya saatte en çok bir "N mesaj okunamadı ve atlandı" alarmı gider. Aşılamayan bir
   okuma hatasında polling 1–30 sn aralıkla yavaşlar ve "komutlar işlenmeyebilir" alarmı gider (önceden: aynı parti
   sonsuza dek yeniden istenir, hiçbir komut işlenmez, ham güncellemeler loglanırdı).
-- Komutlar (ASCII): `/durum`, `/pnl`, `/risk`, `/duraklat`, `/devam`, `/kill <PIN>`, `/mod`, `/saglik`, `/atladim [id]`,
-  `/aldim <id>`, `/yardim`. `/duraklat` ve `/kill` yalnızca yeni girişleri keser (stop/çıkış/iptal her zaman iletilir) ve
+- Komutlar (ASCII): `/durum`, `/pnl`, `/risk`, `/bakiye`, `/duraklat`, `/devam`, `/kill <PIN>`, `/mod`, `/saglik`,
+  `/atladim [id]`, `/aldim <id>`, `/yardim`. `/duraklat` ve `/kill` yalnızca yeni girişleri keser (stop/çıkış/iptal her zaman iletilir) ve
   gecikmeli ulaşsa da uygulanır; `/devam`, `/atladim`, `/aldim` 60 sn'den eskiyse reddedilir. KILL'den dönüş
   `/devam <PIN>`. 15 dk içinde 5 yanlış PIN, PIN girişini 15 dk kilitler (sunucu saati geri alınsa da kilit ilk
   denetimden bir süre sonra biter). Silinecek mesaj **biçimine** göre seçilir,
   PIN ile karşılaştırılarak değil: `/kill` ya da `/devam`'dan sonra bir şey yazılmışsa ya da mesajda 6+ haneli bir sayı
   varsa mesaj silinir ve yanıtlar o sayıyı yinelemez. PIN yalnızca bu iki komutun içinde karşılaştırılır; başka hiçbir
   yanıt "bu PIN'di / değildi" ayrımı taşımaz.
+- `/bakiye` (2026-11-28, ADR-0011) salt-okunurdur ve değer almaz: bakiye ve özsermaye kaynağının etiketiyle
+  ("varsayılan" = venue profili; "elle girildi · tarih" = panelden beyan; prop günü değiştiyse "güncel değil"), Faz 1 /
+  Faz 2 hedef ilerlemesi, toplam kayıp tamponundan kalan (tutar, yüzde, taban), gün başı bakiyesi beyan edildiyse
+  firmanın günlük limitinden kalan (tutar, yüzde, kayıp; baz reset anındaki özsermayeye de bağlıysa "kalan en çok") ve
+  botun günlük bütçe defteri. Sayılar panelinkilerle aynı fonksiyonlardan gelir (`src/propbot/risk/account.py`); her
+  yanıt "Bu değerler ölçüm değildir …" cümlesiyle biter. Tek işlem, yazma yok; her yaşta yanıtlanır; BEKLEMEDE
+  kopyada reddedilir. Negatif oran `−%10` biçiminde yazılır; sıfıra yuvarlanan değer işaret taşımaz. Ölçülmüş
+  bakiye, pozisyon kapatma (`/kapat`) ve dolum mesajları Faz 3'tedir.
 - Telegram hatası motoru asla bloklamaz (giden kutusu + üstel geri çekilme, en çok 30 sn).
 
 ### 5.5 Heartbeat ve alarm süresi
@@ -789,7 +798,8 @@ Madde madde durum: `CHANGELOG.md` Faz 2 bölümü.
   tampon (botun risk defteri + beyan edilen günlük kayıp) ve toplam kayıp tamponu (`min(bakiye, özsermaye)`; gün sonu
   trailing türü için "hesaplanamıyor"); son 7 günün sinyalleri (en çok 1000 satır okunur, 25'i gösterilir) ve sinyal
   kayıtlarından türetilen açık/kapalı işlemler (en çok 50; "dolum değildir" notuyla). Ölçülmeyen değer ölçülmüş gibi
-  gösterilmez.
+  gösterilmez. Hesap rakamlarının matematiği `src/propbot/risk/account.py`'dedir (ADR-0011) ve Telegram `/bakiye` ile
+  ortaktır; panelin yazmadığı (elle bozulmuş) bir bakiye kaydı "okunamadı" notuyla varsayılana düşer, ekranı düşürmez.
 - **Yerel kontrol:** Duraklat / Devam Et (yerel onay kutusu), Acil Kapat — KILL ve "KILL'i kaldır" (PIN; 5 yanlış / 15
   dk kilit Telegram ile ortak), "Telegram Durum/Test Özeti Gönder", elle bakiye girişi (onay kutusu). Aksiyonlar
   `Commands.handle` üzerinden Telegram komutlarıyla aynı kuraldan geçer; sonuç bayrakları geri okunarak doğrulanır

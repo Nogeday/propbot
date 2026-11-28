@@ -88,7 +88,8 @@ src/propbot/
   core/               Bar/BarSeries, Instrument, zaman/seans/prop günü (Signal, OrderIntent, Fill … Faz 3'te)
   data/               CSV içe aktarma (genel/TradingView, MT5), doğrulama, sentetik barlar, `data` komutları
   strategies/         altı Pine portu + registry + göstergeler: saf, deterministik (I/O, saat, env okumaz)
-  risk/               venue profilleri, boyutlandırma, günlük/haftalık bütçe, kill switch, mod kilitleri
+  risk/               venue profilleri, boyutlandırma, günlük/haftalık bütçe, kill switch, mod kilitleri,
+                      beyan edilen hesap rakamları (`account.py`: panel ve Telegram `/bakiye` ortak; ADR-0011)
   execution/          ExecutionAdapter protokolü, paper, mt5_bridge (Faz 3; henüz yok)
   signals/            Faz 1 webhook alıcısı + şema
   notify/             Telegram

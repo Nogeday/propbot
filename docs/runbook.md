@@ -356,6 +356,7 @@ Uçtan uca test TradingView'dan yapılır: heartbeat alarmını kur, saat başı
 | `/durum` | mod, duraklatma/KILL durumu, kuyruk, bugünkü sinyaller, son alert ve heartbeat |
 | `/risk` | işlem başı risk, günlük bütçe (temkinli sayım), bugünkü girişler ve durumları |
 | `/pnl` | Faz 1'de emir yok: iletilen giriş sayısı ve sayılan risk |
+| `/bakiye` | panelden **beyan ettiğin** (yoksa varsayılan) bakiye ve özsermaye, Faz 1 / Faz 2 hedef ilerlemesi, toplam ve günlük kayıp tamponundan kalan (tutar ve yüzde), botun günlük bütçe defteri. Ölçüm değildir: bot hesabını görmez; değerleri panelden girersin (§13.5 "Bakiye"). Değer almaz |
 | `/atladim [id]` | almadığın girişin riskini bütçeden düşer **ve o girişin stop/çıkış mesajlarını keser** (id yoksa: sana ulaşmış son giriş). Yanıt hangi girişin işaretlendiğini söyler. Daha yeni bir girişin mesajı "belki ulaştı" durumundaysa tahmin yürütmez, id ister. id baştaki sıfırla yazılmaz (`/atladim 7`, `07` değil) |
 | `/aldim <id>` | `/atladim`'ı (ya da "iletilemedi" işaretini) geri alır |
 | `/duraklat` · `/devam` | yeni giriş sinyallerini durdurur / sürdürür (stop, çıkış ve iptal mesajları her zaman gelir) |
