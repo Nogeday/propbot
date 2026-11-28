@@ -44,6 +44,16 @@ from propbot.notify.format import (
     fmt_duration,
     fmt_money,
     fmt_percent,
+    fmt_signed_money,
+)
+from propbot.risk.account import (
+    AccountFigures,
+    TargetProgress,
+    account_figures,
+    daily_loss_limit_amount,
+    declared_daily_loss,
+    target_progress,
+    total_loss_buffer,
 )
 from propbot.risk.config import RiskConfig
 from propbot.risk.modes import Mode, mode_refusal
@@ -136,6 +146,7 @@ _HELP: Final = "\n".join(
         "/durum — mod, durum, kuyruk, bugünkü sinyaller",
         "/pnl — bugünkü girişler ve sayılan risk",
         "/risk — risk ayarları ve günlük bütçe defteri",
+        "/bakiye — beyan edilen bakiye, hedef ilerlemesi ve kayıp tamponları (ölçüm değil)",
         "/saglik — sağlık, gecikme, saat",
         "/duraklat — giriş sinyallerini durdur (stop/çıkış/iptal gelmeye devam eder)",
         "/devam — yeniden başlat (KILL sonrası: /devam <PIN>)",
@@ -178,6 +189,18 @@ _ATLADIM_USAGE: Final = (
 )
 _ALDIM_USAGE: Final = (
     "Kullanım: /aldim <id> — id, /atladim ile serbest bırakılan girişin numarasıdır."
+)
+_BAKIYE_USAGE: Final = (
+    "Kullanım: /bakiye — değer almaz. Bakiye, özsermaye ve gün başı bakiyesi panelden girilir "
+    "(propbot dashboard)."
+)
+_UNREADABLE_ACCOUNT_NOTE: Final = (
+    "Elle girilen bakiye kaydı okunamadı; varsayılan gösteriliyor — panelden yeniden gir."
+)
+# The last line of every /bakiye reply: no figure in it may read as a measurement.
+_NOT_MEASURED_NOTE: Final = (
+    "Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; bakiyeyi panelden elle "
+    "girersin (propbot dashboard)."
 )
 _ENTRY_ONLY_NOTE: Final = "Stop güncelleme / çıkış / iptal mesajları gelmeye devam eder."
 
@@ -303,6 +326,30 @@ def _seconds(milliseconds: float) -> str:
     return f"{milliseconds / _SECOND_MS:.1f} sn"
 
 
+def _ratio_text(fraction: float) -> str:
+    """A fraction as a percentage with at most one decimal: 0.7326 -> %73.3, 1.2 -> %120.
+
+    A negative share carries the typographic minus (U+2212) that money carries, in front
+    of the percent sign; a share that rounds to zero carries no sign.
+    """
+    percent = round(fraction * 100.0, 1)
+    if percent < 0:
+        return "−" + fmt_percent(-percent)
+    return fmt_percent(abs(percent))  # abs: a rounded -0.0 would print as %-0
+
+
+def _source_text(figures: AccountFigures) -> str:
+    """Where balance and equity come from: the label no account figure is shown without."""
+    snapshot = figures.snapshot
+    if snapshot is None:
+        return "varsayılan (venue profili initial_balance; gerçek bakiye bilinmiyor)"
+    entered_ms = snapshot.entered_at_ms
+    text = f"elle girildi · {fmt_date(entered_ms, ISTANBUL)} {fmt_clock(entered_ms, ISTANBUL)} TR"
+    if figures.stale:
+        text += " · güncel değil (prop günü değişti)"
+    return text
+
+
 def _late_note(call: _Call) -> str:
     if call.age_ms <= STALE_COMMAND_MS:
         return ""
@@ -323,6 +370,7 @@ class Commands:
             "durum": _Command(self._status),
             "pnl": _Command(self._pnl),
             "risk": _Command(self._risk),
+            "bakiye": _Command(self._balance),
             "saglik": _Command(self._health),
             "mod": _Command(self._mode),
             "yardim": _Command(self._help),
@@ -398,6 +446,11 @@ class Commands:
 
     def _money(self, amount: float) -> str:
         return fmt_money(amount, self._deps.venue.account_currency)
+
+    def _signed_money(self, amount: float) -> str:
+        # Rounded to the cent first: a remainder of -0.004 is nothing, not a signed zero.
+        cents = round(amount, 2)
+        return fmt_signed_money(0.0 if cents == 0 else cents, self._deps.venue.account_currency)
 
     def _budget_text(self, used: float) -> str:
         cap = daily_budget_amount(self._deps.risk, self._deps.venue)
@@ -634,6 +687,87 @@ class Commands:
             else "Boş contract alanları: yok"
         )
         return "\n".join(lines)
+
+    def _balance(self, call: _Call) -> str:
+        """`/bakiye`: the account as it was declared; nothing in the reply is measured.
+
+        Before Faz 3 the bot sends no orders and sees no account (ADR-0009 item 5): balance
+        and equity are the profile's default or what the user typed into the panel, and
+        the reply says which. The arithmetic is `risk.account`'s, the one the panel uses.
+        """
+        if call.args:
+            return _BAKIYE_USAGE
+        deps = self._deps
+        now_ms = call.now_ms
+        with deps.store.transaction() as tx:
+            manual_text = tx.get_state(StateKey.MANUAL_ACCOUNT)
+            used = tx.budget_used(self._prop_day(now_ms))
+        figures = account_figures(deps.venue, manual_text, now_ms)
+        lines = [
+            f"[BAKİYE] {fmt_clock(now_ms, ISTANBUL, seconds=True)} TR · {deps.venue_name}",
+            f"Bakiye {self._money(figures.balance)} · özsermaye {self._money(figures.equity)} — "
+            f"{_source_text(figures)}",
+        ]
+        lines.extend(
+            self._target_line(target) for target in target_progress(deps.venue, figures.balance)
+        )
+        lines.append(self._total_loss_line(figures))
+        lines.append(self._daily_loss_line(figures))
+        lines.append(
+            "Botun günlük bütçesi (risk defteri, en kötü durum): "
+            f"{self._budget_text(used)} kullanıldı"
+        )
+        if figures.unreadable:
+            lines.append(_UNREADABLE_ACCOUNT_NOTE)
+        lines.append(_NOT_MEASURED_NOTE)
+        return "\n".join(lines)
+
+    def _target_line(self, target: TargetProgress) -> str:
+        amount = self._money(target.target_amount)
+        return (
+            f"Faz {target.phase} hedefi ({fmt_percent(target.target_pct)} = {amount}): "
+            f"{self._signed_money(target.gained)} / {amount} ({_ratio_text(target.fraction)})"
+        )
+
+    def _total_loss_line(self, figures: AccountFigures) -> str:
+        venue = self._deps.venue
+        pct = fmt_percent(venue.max_loss_pct)
+        buffer = total_loss_buffer(venue, figures.balance, figures.equity)
+        if buffer is None:
+            return (
+                f"Toplam kayıp tamponu ({pct}, {venue.max_loss_type.value}): hesaplanamıyor "
+                "(bu kayıp türünün formülü profilde yok)"
+            )
+        return (
+            f"Toplam kayıp tamponu ({pct}): kalan {self._signed_money(buffer.remaining)} / "
+            f"{self._money(buffer.allowance)} ({_ratio_text(buffer.fraction)}) · "
+            f"taban {self._money(buffer.floor)} · bakiye ve özsermayeden düşük olanına göre"
+        )
+
+    def _daily_loss_line(self, figures: AccountFigures) -> str:
+        venue = self._deps.venue
+        limit = self._money(daily_loss_limit_amount(venue))
+        title = f"Günlük kayıp tamponu ({fmt_percent(venue.daily_loss_limit_pct)} = {limit})"
+        if figures.stale:
+            # Before the day-start balance is even looked at: with or without one,
+            # yesterday's declaration says nothing about today's loss.
+            return (
+                f"{title}: elle girilen değerler önceki prop gününden, bugün için panelden "
+                "yeniden gir"
+            )
+        snapshot = figures.snapshot
+        declared = None if snapshot is None else declared_daily_loss(venue, snapshot)
+        if declared is None:
+            return f"{title}: gün başı bakiyesi girilmedi, hesaplanmıyor"
+        label, note = "kalan", ""
+        if declared.upper_bound:
+            # The equity at the reset was not entered, and the firm's floor may lie higher.
+            label, note = "kalan en çok", " · firma tabanı reset anındaki özsermayeye de bağlı"
+        return (
+            f"{title}, beyan: {label} {self._signed_money(declared.remaining)} / {limit} "
+            f"({_ratio_text(declared.remaining / declared.limit)}) · "
+            f"kayıp {self._signed_money(declared.loss)}{note}"
+        )
 
     def _health(self, call: _Call) -> str:
         deps = self._deps

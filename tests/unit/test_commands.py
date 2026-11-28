@@ -4,8 +4,10 @@ import ast
 import dataclasses
 import datetime as dt
 import hmac
+import json
 from collections.abc import Iterator
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 import structlog
@@ -24,8 +26,9 @@ from propbot.notify.commands import (
     Commands,
     Reply,
 )
+from propbot.risk.account import ManualSnapshot, snapshot_text
 from propbot.risk.loader import load_risk_config, load_venue_profile
-from propbot.risk.venue import VenueProfile
+from propbot.risk.venue import DailyLossBasis, MaxLossType, ProfitTargets, VenueProfile
 from propbot.signals.tvconfig import TvAlertsConfig, load_tv_alerts_config
 from propbot.store.db import OutboxKind, Outcome, ReleaseReason, StateKey, Store
 from support import tg
@@ -59,6 +62,7 @@ HELP = (
     "/durum — mod, durum, kuyruk, bugünkü sinyaller\n"
     "/pnl — bugünkü girişler ve sayılan risk\n"
     "/risk — risk ayarları ve günlük bütçe defteri\n"
+    "/bakiye — beyan edilen bakiye, hedef ilerlemesi ve kayıp tamponları (ölçüm değil)\n"
     "/saglik — sağlık, gecikme, saat\n"
     "/duraklat — giriş sinyallerini durdur (stop/çıkış/iptal gelmeye devam eder)\n"
     "/devam — yeniden başlat (KILL sonrası: /devam <PIN>)\n"
@@ -243,6 +247,7 @@ def test_help_names_every_dispatched_command_except_start(world: World) -> None:
         "durum",
         "pnl",
         "risk",
+        "bakiye",
         "saglik",
         "duraklat",
         "devam",
@@ -429,6 +434,7 @@ def on_standby(world: World, text: str, *, age_ms: int = 0) -> Reply:
         "/durum",
         "/pnl",
         "/risk",
+        "/bakiye",
         "/saglik",
         "/mod",
         "/yardim",
@@ -657,6 +663,576 @@ def test_risk_names_the_contract_fields_that_are_still_null(make: type[World]) -
     assert world.text("/risk").splitlines()[-1] == (
         "Boş contract alanları: tick_size, lot_step — boyut önerisi hesaplanamaz"
     )
+
+
+# --- /bakiye ------------------------------------------------------------------------------
+
+HOUR_MS = 60 * MINUTE_MS
+# Three hours before NOW_MS: 15:31 in Istanbul, on the running prop day (the fixture's day
+# begins at 00:00 Prague, which is 01:00 in Istanbul).
+ENTERED_MS = NOW_MS - 3 * HOUR_MS
+BAKIYE_USAGE = (
+    "Kullanım: /bakiye — değer almaz. Bakiye, özsermaye ve gün başı bakiyesi panelden girilir "
+    "(propbot dashboard)."
+)
+NOT_MEASURED = (
+    "Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; bakiyeyi panelden elle "
+    "girersin (propbot dashboard)."
+)
+# The fixture profile: 100000 USD, profit targets 10 % and 5 %, daily loss 5 %, max loss 10 %
+# (static: the floor is 90000). The fixture risk.yaml caps the bot's own day at 1 % = 1000.
+BAKIYE_DEFAULT_FIGURES = (
+    "[BAKİYE] 18:31:01 TR · sample_2step\n"
+    "Bakiye $100000 · özsermaye $100000 — varsayılan (venue profili initial_balance; gerçek "
+    "bakiye bilinmiyor)\n"
+    "Faz 1 hedefi (%10 = $10000): $0 / $10000 (%0)\n"
+    "Faz 2 hedefi (%5 = $5000): $0 / $5000 (%0)\n"
+    "Toplam kayıp tamponu (%10): kalan $10000 / $10000 (%100) · taban $90000 · bakiye ve "
+    "özsermayeden düşük olanına göre\n"
+    "Günlük kayıp tamponu (%5 = $5000): gün başı bakiyesi girilmedi, hesaplanmıyor\n"
+    "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı\n"
+)
+BAKIYE_DEFAULT = BAKIYE_DEFAULT_FIGURES + NOT_MEASURED
+# The daily line for `declare_losing_day`: 5000 - 1336.75 = 3663.25 left, 73.265 % of the limit.
+LOSING_DAY_DAILY = (
+    "Günlük kayıp tamponu (%5 = $5000), beyan: kalan $3663.25 / $5000 (%73.3) · kayıp $1336.75"
+)
+STALE_DAILY = (
+    "Günlük kayıp tamponu (%5 = $5000): elle girilen değerler önceki prop gününden, bugün için "
+    "panelden yeniden gir"
+)
+
+
+def declare(
+    world: World,
+    *,
+    balance: float,
+    equity: float,
+    day_start: float | None,
+    entered_at_ms: int = ENTERED_MS,
+) -> None:
+    """Store an account snapshot the way the panel does when the user types one in."""
+    snapshot = ManualSnapshot(
+        balance=balance, equity=equity, day_start_balance=day_start, entered_at_ms=entered_at_ms
+    )
+    with world.store.transaction() as tx:
+        tx.set_state(StateKey.MANUAL_ACCOUNT, snapshot_text(snapshot), entered_at_ms)
+
+
+def declare_losing_day(world: World, *, entered_at_ms: int = ENTERED_MS) -> None:
+    """Declare 1200 above the start, an open loss, and 1336.75 lost since the day began."""
+    declare(
+        world,
+        balance=101_200.0,
+        equity=100_463.25,
+        day_start=101_800.0,
+        entered_at_ms=entered_at_ms,
+    )
+
+
+def stored_record(**changes: object) -> str:
+    """The stored text of a valid snapshot with some fields replaced, as a hand edit leaves it."""
+    document: dict[str, object] = {
+        "v": 1,
+        "balance": 101_200.0,
+        "equity": 100_463.25,
+        "day_start_balance": None,
+        "entered_at_ms": ENTERED_MS,
+    }
+    return json.dumps(document | changes)
+
+
+def opened_transactions(world: World, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record every transaction, write or read-only, opened on the world's store from now on."""
+    opened: list[str] = []
+
+    def spy_on(name: str) -> None:
+        real = getattr(world.store, name)
+
+        def recording() -> object:
+            opened.append(name)
+            return real()
+
+        monkeypatch.setattr(world.store, name, recording)
+
+    spy_on("transaction")
+    spy_on("read")
+    return opened
+
+
+def rows_written(world: World) -> int:
+    """How many rows the store's connection has inserted, updated or deleted so far."""
+    conn = world.store._conn
+    assert conn is not None
+    return conn.total_changes
+
+
+def test_bakiye_without_a_declaration_shows_the_profile_default(world: World) -> None:
+    assert world.say("/bakiye") == Reply(BAKIYE_DEFAULT)
+
+
+def test_bakiye_shows_the_declared_figures_and_what_is_left_of_each_buffer(world: World) -> None:
+    declare_losing_day(world)
+
+    # Gained 1200: 12 % of the 10000 target and 24 % of the 5000 one. The lower of balance
+    # and equity is 10463.25 above the 90000 floor: 104.6 % of the 10000 allowance.
+    assert world.say("/bakiye") == Reply(
+        "[BAKİYE] 18:31:01 TR · sample_2step\n"
+        "Bakiye $101200 · özsermaye $100463.25 — elle girildi · 2026-07-21 15:31 TR\n"
+        "Faz 1 hedefi (%10 = $10000): $1200 / $10000 (%12)\n"
+        "Faz 2 hedefi (%5 = $5000): $1200 / $5000 (%24)\n"
+        "Toplam kayıp tamponu (%10): kalan $10463.25 / $10000 (%104.6) · taban $90000 · bakiye "
+        "ve özsermayeden düşük olanına göre\n"
+        "Günlük kayıp tamponu (%5 = $5000), beyan: kalan $3663.25 / $5000 (%73.3) · kayıp "
+        "$1336.75\n"
+        "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı\n" + NOT_MEASURED
+    )
+
+
+def test_bakiye_shows_a_gain_on_the_day_as_a_negative_loss(world: World) -> None:
+    # An open profit of 650: equity above both the balance and the day's start.
+    declare(world, balance=102_000.0, equity=102_650.0, day_start=102_000.0)
+
+    lines = world.text("/bakiye").splitlines()
+
+    assert lines[1] == "Bakiye $102000 · özsermaye $102650 — elle girildi · 2026-07-21 15:31 TR"
+    # The balance is the lower of the two here: the open profit does not widen the buffer.
+    assert lines[4] == (
+        "Toplam kayıp tamponu (%10): kalan $12000 / $10000 (%120) · taban $90000 · bakiye ve "
+        "özsermayeden düşük olanına göre"
+    )
+    assert lines[5] == (
+        "Günlük kayıp tamponu (%5 = $5000), beyan: kalan $5650 / $5000 (%113) · kayıp −$650"
+    )
+
+
+def test_bakiye_without_a_day_start_balance_computes_no_daily_loss(world: World) -> None:
+    # 1000 below the start: progress towards the targets is negative, never clamped to zero.
+    declare(world, balance=99_000.0, equity=98_500.0, day_start=None)
+
+    assert world.say("/bakiye") == Reply(
+        "[BAKİYE] 18:31:01 TR · sample_2step\n"
+        "Bakiye $99000 · özsermaye $98500 — elle girildi · 2026-07-21 15:31 TR\n"
+        "Faz 1 hedefi (%10 = $10000): −$1000 / $10000 (−%10)\n"
+        "Faz 2 hedefi (%5 = $5000): −$1000 / $5000 (−%20)\n"
+        "Toplam kayıp tamponu (%10): kalan $8500 / $10000 (%85) · taban $90000 · bakiye ve "
+        "özsermayeden düşük olanına göre\n"
+        "Günlük kayıp tamponu (%5 = $5000): gün başı bakiyesi girilmedi, hesaplanmıyor\n"
+        "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı\n" + NOT_MEASURED
+    )
+
+
+def test_bakiye_shows_a_breached_buffer_as_a_negative_remainder(world: World) -> None:
+    # Equity 300 under the 90000 floor, and 5500 under the day's start against a limit of 5000.
+    declare(world, balance=95_200.0, equity=89_700.0, day_start=95_200.0)
+
+    lines = world.text("/bakiye").splitlines()
+
+    assert lines[4] == (
+        "Toplam kayıp tamponu (%10): kalan −$300 / $10000 (−%3) · taban $90000 · bakiye ve "
+        "özsermayeden düşük olanına göre"
+    )
+    assert lines[5] == (
+        "Günlük kayıp tamponu (%5 = $5000), beyan: kalan −$500 / $5000 (−%10) · kayıp $5500"
+    )
+
+
+@pytest.mark.parametrize("day_start", [101_800.0, None])
+def test_bakiye_marks_a_declaration_of_the_previous_prop_day(
+    world: World, day_start: float | None
+) -> None:
+    # Entered 24 hours ago. With or without a day-start balance, yesterday's declaration is
+    # not turned into today's loss; balance, targets and total buffer still show it, marked.
+    declare(
+        world,
+        balance=101_200.0,
+        equity=100_463.25,
+        day_start=day_start,
+        entered_at_ms=NOW_MS - 24 * HOUR_MS,
+    )
+
+    assert world.say("/bakiye") == Reply(
+        "[BAKİYE] 18:31:01 TR · sample_2step\n"
+        "Bakiye $101200 · özsermaye $100463.25 — elle girildi · 2026-07-20 18:31 TR · güncel "
+        "değil (prop günü değişti)\n"
+        "Faz 1 hedefi (%10 = $10000): $1200 / $10000 (%12)\n"
+        "Faz 2 hedefi (%5 = $5000): $1200 / $5000 (%24)\n"
+        "Toplam kayıp tamponu (%10): kalan $10463.25 / $10000 (%104.6) · taban $90000 · bakiye "
+        "ve özsermayeden düşük olanına göre\n"
+        "Günlük kayıp tamponu (%5 = $5000): elle girilen değerler önceki prop gününden, bugün için "
+        "panelden yeniden gir\n"
+        "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı\n" + NOT_MEASURED
+    )
+
+
+def test_bakiye_declaration_goes_stale_at_the_venues_reset(make: type[World]) -> None:
+    # The fixture's prop day begins at 00:00 Prague: 22:00 UTC, 01:00 in Istanbul. One
+    # millisecond before that the declaration below belongs to the running day; at the reset
+    # it is yesterday's, although its Istanbul date (07-22) is still today's.
+    reset = dt.datetime(2026, 7, 21, 22, 0, tzinfo=dt.UTC)
+    world = make(now_ms=int(reset.timestamp() * 1000) - 1)
+    world.entry()  # counted on prop day 07-21
+    declare_losing_day(world, entered_at_ms=world.clock.now_ms)
+
+    before = world.text("/bakiye").splitlines()
+    world.clock.now_ms += 1
+    after = world.text("/bakiye").splitlines()
+
+    assert before[0] == "[BAKİYE] 00:59:59 TR · sample_2step"
+    assert before[1] == (
+        "Bakiye $101200 · özsermaye $100463.25 — elle girildi · 2026-07-22 00:59 TR"
+    )
+    assert before[5] == LOSING_DAY_DAILY
+    assert before[6] == "Botun günlük bütçesi (risk defteri, en kötü durum): $250/$1000 kullanıldı"
+    assert after[0] == "[BAKİYE] 01:00:00 TR · sample_2step"
+    assert after[1] == before[1] + " · güncel değil (prop günü değişti)"
+    assert after[5] == STALE_DAILY
+    # The ledger line is of the new prop day, on which nothing was forwarded yet.
+    assert after[6] == "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı"
+    assert after[2:5] == before[2:5]
+    assert after[7] == before[7] == NOT_MEASURED
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "bozuk",
+        "",
+        "{}",
+        "[101200.0, 100463.25]",
+        stored_record(v=2),
+        stored_record(balance=0),
+        stored_record(equity="100463.25"),
+        stored_record(day_start_balance=-101_800.0),
+        stored_record(entered_at_ms="bugün"),
+        # The shape of a snapshot, with a value nothing can compute or show: a stamp far
+        # outside the calendar, an amount no float can hold, brackets nested without end.
+        pytest.param(stored_record(entered_at_ms=10**17), id="stamp-outside-the-calendar"),
+        pytest.param(stored_record(balance=10**400), id="amount-beyond-float"),
+        pytest.param("[" * 100_000, id="nested-too-deeply"),
+    ],
+)
+def test_bakiye_with_an_unreadable_record_shows_the_default_and_says_so(
+    world: World, stored: str
+) -> None:
+    with world.store.transaction() as tx:
+        tx.set_state(StateKey.MANUAL_ACCOUNT, stored, NOW_MS)
+
+    assert world.say("/bakiye") == Reply(
+        BAKIYE_DEFAULT_FIGURES
+        + "Elle girilen bakiye kaydı okunamadı; varsayılan gösteriliyor — panelden yeniden gir.\n"
+        + NOT_MEASURED
+    )
+    assert world.flag(StateKey.MANUAL_ACCOUNT) == stored  # reported, not repaired
+
+
+def test_bakiye_shows_a_share_that_rounds_to_zero_without_a_sign(world: World) -> None:
+    # 3.50 under the start is -0.035 % of the first target and -0.07 % of the second. The
+    # amount keeps its minus; a share that rounds to zero must not read "%-0".
+    declare(world, balance=99_996.50, equity=99_996.50, day_start=None)
+
+    lines = world.text("/bakiye").splitlines()
+
+    assert lines[2] == "Faz 1 hedefi (%10 = $10000): −$3.50 / $10000 (%0)"
+    assert lines[3] == "Faz 2 hedefi (%5 = $5000): −$3.50 / $5000 (−%0.1)"
+
+
+def test_bakiye_shows_a_remainder_of_float_dust_as_zero(world: World) -> None:
+    # The declared loss is the whole limit to the cent, but 65536.13 - 60536.13 is a hair
+    # above 5000 in floating point, so what is left is about -9e-13: nothing, not a signed zero.
+    declare(world, balance=60_536.13, equity=60_536.13, day_start=65_536.13)
+
+    lines = world.text("/bakiye").splitlines()
+
+    assert 65_536.13 - 60_536.13 != 5_000.0
+    assert lines[5] == (
+        "Günlük kayıp tamponu (%5 = $5000), beyan: kalan $0 / $5000 (%0) · kayıp $5000"
+    )
+
+
+def test_bakiye_calls_the_daily_remainder_an_upper_bound_when_the_reset_equity_counts(
+    make: type[World],
+) -> None:
+    # The firm's floor then also depends on the equity at the reset, which nobody entered.
+    world = make(
+        venue=VENUE.model_copy(
+            update={"daily_loss_basis": DailyLossBasis.MAX_BALANCE_EQUITY_AT_RESET}
+        )
+    )
+    declare_losing_day(world)
+
+    assert world.text("/bakiye").splitlines()[5] == (
+        "Günlük kayıp tamponu (%5 = $5000), beyan: kalan en çok $3663.25 / $5000 (%73.3) · kayıp "
+        "$1336.75 · firma tabanı reset anındaki özsermayeye de bağlı"
+    )
+
+
+def test_bakiye_does_not_guess_a_loss_floor_the_profile_has_no_formula_for(
+    make: type[World],
+) -> None:
+    world = make(venue=VENUE.model_copy(update={"max_loss_type": MaxLossType.TRAILING_EOD}))
+    default = BAKIYE_DEFAULT.splitlines()
+
+    lines = world.text("/bakiye").splitlines()
+
+    assert lines[4] == (
+        "Toplam kayıp tamponu (%10, trailing_eod): hesaplanamıyor (bu kayıp türünün formülü "
+        "profilde yok)"
+    )
+    assert lines[:4] + lines[5:] == default[:4] + default[5:]
+
+
+def test_bakiye_of_a_single_phase_program_has_one_target_line(make: type[World]) -> None:
+    world = make(
+        venue=VENUE.model_copy(
+            update={"profit_target_pct": ProfitTargets(phase1=10.0, phase2=None)}
+        )
+    )
+
+    assert world.say("/bakiye") == Reply(
+        "[BAKİYE] 18:31:01 TR · sample_2step\n"
+        "Bakiye $100000 · özsermaye $100000 — varsayılan (venue profili initial_balance; gerçek "
+        "bakiye bilinmiyor)\n"
+        "Faz 1 hedefi (%10 = $10000): $0 / $10000 (%0)\n"
+        "Toplam kayıp tamponu (%10): kalan $10000 / $10000 (%100) · taban $90000 · bakiye ve "
+        "özsermayeden düşük olanına göre\n"
+        "Günlük kayıp tamponu (%5 = $5000): gün başı bakiyesi girilmedi, hesaplanmıyor\n"
+        "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı\n" + NOT_MEASURED
+    )
+
+
+def test_bakiye_takes_every_rule_value_and_the_currency_from_the_profile(
+    make: type[World],
+) -> None:
+    # A profile that shares no number with the fixture: 40000 EUR, targets 8 % and 6 % (3200
+    # and 2400), daily loss 4.5 % (1800), max loss 12.5 % (5000, so the floor is 35000). The
+    # bot's own day stays at risk.yaml's 1 %, which is 400 here.
+    world = make(
+        venue=VENUE.model_copy(
+            update={
+                "initial_balance": 40_000.0,
+                "account_currency": "EUR",
+                "profit_target_pct": ProfitTargets(phase1=8.0, phase2=6.0),
+                "daily_loss_limit_pct": 4.5,
+                "max_loss_pct": 12.5,
+            }
+        )
+    )
+    # Gained 1100; equity 5700 above the floor; 550 lost on the day, 1250 of 1800 left.
+    declare(world, balance=41_100.0, equity=40_700.0, day_start=41_250.0)
+
+    assert world.say("/bakiye") == Reply(
+        "[BAKİYE] 18:31:01 TR · sample_2step\n"
+        "Bakiye 41100 EUR · özsermaye 40700 EUR — elle girildi · 2026-07-21 15:31 TR\n"
+        "Faz 1 hedefi (%8 = 3200 EUR): 1100 EUR / 3200 EUR (%34.4)\n"
+        "Faz 2 hedefi (%6 = 2400 EUR): 1100 EUR / 2400 EUR (%45.8)\n"
+        "Toplam kayıp tamponu (%12.5): kalan 5700 EUR / 5000 EUR (%114) · taban 35000 EUR · "
+        "bakiye ve özsermayeden düşük olanına göre\n"
+        "Günlük kayıp tamponu (%4.5 = 1800 EUR), beyan: kalan 1250 EUR / 1800 EUR (%69.4) · "
+        "kayıp 550 EUR\n"
+        "Botun günlük bütçesi (risk defteri, en kötü durum): 0 EUR/400 EUR kullanıldı\n"
+        + NOT_MEASURED
+    )
+
+
+def test_bakiye_ledger_line_follows_todays_counted_entries(world: World) -> None:
+    def ledger_line() -> str:
+        return world.text("/bakiye").splitlines()[6]
+
+    released = world.entry()
+    assert ledger_line() == (
+        "Botun günlük bütçesi (risk defteri, en kötü durum): $250/$1000 kullanıldı"
+    )
+
+    world.entry(offset=1, risk_amount=180.5)
+    world.entry(offset=2, prop_day=dt.date(2026, 7, 20))  # another prop day
+    world.release(released, ReleaseReason.SKIPPED)
+    assert ledger_line() == (
+        "Botun günlük bütçesi (risk defteri, en kötü durum): $180.50/$1000 kullanıldı"
+    )
+
+
+@pytest.mark.parametrize(
+    "message", ["/bakiye 1", "/bakiye yardim", "/bakiye 101 200", "/bakiye@propbot x", "/BAKIYE x"]
+)
+def test_bakiye_takes_no_argument(world: World, message: str) -> None:
+    declare_losing_day(world)
+    before = world.state()
+
+    # Only the usage: no figure, and nothing typed after the command is stored as one.
+    assert world.say(message) == Reply(BAKIYE_USAGE)
+    assert world.state() == before
+
+
+def test_bakiye_with_a_long_number_is_deleted_and_never_repeats_it(world: World) -> None:
+    declare_losing_day(world)
+
+    # The user's own balance, typed where a PIN could be typed just as well.
+    reply = world.say("/bakiye 101200")
+
+    assert reply == Reply(BAKIYE_USAGE, delete_request=True)
+    assert "101200" not in reply.text
+
+
+def test_bakiye_stars_out_a_figure_that_repeats_a_long_number_of_the_message(
+    world: World,
+) -> None:
+    # Glued to the command the digits are no argument, so the figures are shown; the rule
+    # that no long number of the user's message comes back holds for them too.
+    reply = world.say("/bakiye@100000")
+    lines = reply.text.splitlines()
+    default = BAKIYE_DEFAULT.splitlines()
+
+    assert reply.delete_request is True
+    assert "100000" not in reply.text
+    assert lines[1] == (
+        "Bakiye $*** · özsermaye $*** — varsayılan (venue profili initial_balance; gerçek bakiye "
+        "bilinmiyor)"
+    )
+    assert lines[:1] + lines[2:] == default[:1] + default[2:]
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["/BAKIYE", "/Bakiye", "/bakıye", "/BAKİYE", "/bakiye@propbot", "/BAKIYE@Bot", "  /bakiye  "],
+)
+def test_bakiye_is_case_insensitive_and_forgives_the_turkish_keyboard(
+    world: World, message: str
+) -> None:
+    assert world.say(message) == Reply(BAKIYE_DEFAULT)
+
+
+def test_bakiye_is_refused_on_standby_without_opening_the_store(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declare_losing_day(world)
+    opened = opened_transactions(world, monkeypatch)
+
+    assert on_standby(world, "/bakiye") == Reply(STANDBY_REFUSAL)
+    assert on_standby(world, "/bakiye 101200") == Reply(STANDBY_REFUSAL, delete_request=True)
+    assert opened == []
+
+
+def test_bakiye_reads_the_record_and_the_ledger_in_one_transaction(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declare_losing_day(world)
+    world.entry()
+    opened = opened_transactions(world, monkeypatch)
+
+    lines = world.text("/bakiye").splitlines()
+
+    assert len(opened) == 1
+    assert lines[5] == LOSING_DAY_DAILY
+    assert lines[6] == "Botun günlük bütçesi (risk defteri, en kötü durum): $250/$1000 kullanıldı"
+
+
+@pytest.mark.parametrize("age_ms", [STALE_COMMAND_MS + 1, 60 * MINUTE_MS, -2 * MINUTE_MS])
+def test_bakiye_is_answered_whatever_its_age(world: World, age_ms: int) -> None:
+    # Read-only: neither an old message nor a doubtful clock is a reason to withhold it, and
+    # the figures carry their own time stamps.
+    assert world.say("/bakiye", age_ms=age_ms) == Reply(BAKIYE_DEFAULT)
+
+
+def test_bakiye_writes_nothing_and_never_shows_the_pin(world: World) -> None:
+    signal_id = world.entry()
+    declare_losing_day(world)
+    world.say("/duraklat")
+    before = (world.state(), world.counted(signal_id), world.used(), rows_written(world))
+
+    replies = [
+        world.say(message)
+        for message in ("/bakiye", f"/bakiye {PIN}", "/bakiye x", f"/bakiye@{PIN}")
+    ]
+
+    assert (world.state(), world.counted(signal_id), world.used(), rows_written(world)) == before
+    assert [reply.delete_request for reply in replies] == [False, True, False, True]
+    for reply in replies:
+        assert PIN not in reply.text
+    assert replies[0].text == replies[3].text  # the figures do not depend on the digits typed
+
+
+def test_bakiye_logs_the_command_name_and_no_figure(world: World) -> None:
+    declare_losing_day(world)
+
+    with capture_logs() as logs:
+        world.say("/bakiye")
+        world.say("/bakiye 7")
+
+    entry = {
+        "event": "telegram_command",
+        "command": "bakiye",
+        "age_ms": 0,
+        "refused": False,
+        "log_level": "info",
+    }
+    assert logs == [entry, entry]
+
+
+PRAGUE = ZoneInfo("Europe/Prague")
+# What the panel stores: amounts with two decimals, up to 100 times the initial balance, and
+# the time of entry. Drawn from one wide range, most amounts came out far below the account
+# and most stamps on another prop day, so the cases that matter have a range of their own:
+# amounts around the account (80000 to 120000), and stamps within a day and a half of now,
+# which covers the whole running prop day.
+CENTS = st.one_of(st.integers(8_000_000, 12_000_000), st.integers(1, 1_000_000_000))
+MINUTES_FROM_NOW = st.one_of(
+    st.integers(-36 * 60, 36 * 60), st.integers(-400 * 24 * 60, 2 * 24 * 60)
+)
+
+
+def usd(cents: int) -> str:
+    """The amount as the bot prints it, from integer arithmetic alone."""
+    return f"${cents // 100}" if cents % 100 == 0 else f"${cents // 100}.{cents % 100:02d}"
+
+
+@settings(max_examples=200, deadline=None)
+@given(balance=CENTS, equity=CENTS, day_start=st.none() | CENTS, minutes=MINUTES_FROM_NOW)
+def test_bakiye_answers_any_declaration_of_the_panel_with_labelled_figures(
+    balance: int, equity: int, day_start: int | None, minutes: int
+) -> None:
+    entered_at_ms = NOW_MS + minutes * MINUTE_MS
+    world = World()
+    try:
+        declare(
+            world,
+            balance=balance / 100,
+            equity=equity / 100,
+            day_start=None if day_start is None else day_start / 100,
+            entered_at_ms=entered_at_ms,
+        )
+        before = (world.state(), rows_written(world))
+        reply = world.say("/bakiye")
+        after = (world.state(), rows_written(world))
+    finally:
+        world.store.close()
+
+    lines = reply.text.splitlines()
+    # The fixture's prop day is the calendar day in Prague (the reset is at 00:00 there).
+    stale = dt.datetime.fromtimestamp(entered_at_ms / 1000, tz=PRAGUE).date() != TODAY
+    assert reply.delete_request is False
+    assert len(lines) == 8
+    assert lines[0] == "[BAKİYE] 18:31:01 TR · sample_2step"
+    assert lines[1].startswith(f"Bakiye {usd(balance)} · özsermaye {usd(equity)} — elle girildi · ")
+    assert lines[1].endswith(" · güncel değil (prop günü değişti)") is stale
+    # The typographic minus stands exactly where the declared amount is below its line: the
+    # start (100000) for the targets, the floor (90000) for the total buffer.
+    assert ("−" in lines[2]) is (balance < 10_000_000)
+    assert ("−" in lines[3]) is (balance < 10_000_000)
+    assert ("−" in lines[4]) is (min(balance, equity) < 9_000_000)
+    if stale:
+        assert lines[5] == STALE_DAILY
+    elif day_start is None:
+        assert (
+            lines[5]
+            == "Günlük kayıp tamponu (%5 = $5000): gün başı bakiyesi girilmedi, hesaplanmıyor"
+        )
+    else:
+        assert lines[5].startswith("Günlük kayıp tamponu (%5 = $5000), beyan: kalan ")
+        assert lines[5].rsplit(" · kayıp ", 1)[1].startswith("−") is (equity > day_start)
+    assert lines[6] == "Botun günlük bütçesi (risk defteri, en kötü durum): $0/$1000 kullanıldı"
+    assert lines[7] == NOT_MEASURED
+    assert after == before
 
 
 # --- /saglik ------------------------------------------------------------------------------
@@ -1102,6 +1678,7 @@ def test_the_pin_never_appears_in_a_reply_or_a_log_line(world: World) -> None:
         f"/mod {PIN}",
         f"/durum {PIN}",
         f"/risk {PIN}",
+        f"/bakiye {PIN}",
         f"/saglik {PIN}",
         f"/pnl {PIN}",
         f"/duraklat {PIN}",
@@ -1134,6 +1711,8 @@ def test_what_the_bot_shows_never_depends_on_a_match_with_the_pin(make: type[Wor
         "/durum {}",
         "/mod {}",
         "/risk\n{}",
+        "/bakiye {}",
+        "/bakiye@{}",
         # An id is printed back as a number: zeros in front of it must not get it past the
         # scrubbing of the reply, nor may digits around it.
         "/atladim 0{}",
@@ -1169,7 +1748,9 @@ def test_an_id_with_a_leading_zero_is_refused_without_being_repeated(
 
 @settings(max_examples=200, deadline=None)
 @given(
-    command=st.sampled_from(["atladim", "aldim", "durum", "risk", "mod", "pnl", "saglik", "x"]),
+    command=st.sampled_from(
+        ["atladim", "aldim", "durum", "risk", "bakiye", "mod", "pnl", "saglik", "x"]
+    ),
     zeros=st.sampled_from(["", "0", "00", "000"]),
     number=st.from_regex(r"[1-9][0-9]{5,11}", fullmatch=True),
     tail=st.sampled_from(["", "9", "0042"]),
@@ -1196,13 +1777,15 @@ OTHER_PIN = "975310642"
 @given(
     text=st.one_of(
         st.text(alphabet=st.sampled_from("0123456789 /abdeiklmnrstuv@\n"), max_size=40),
-        st.from_regex(r"/(durum|risk|pnl|mod|saglik|atladim|aldim|duraklat|yardim)( [0-9]{1,12})?"),
+        st.from_regex(
+            r"/(durum|risk|bakiye|pnl|mod|saglik|atladim|aldim|duraklat|yardim)( [0-9]{1,12})?"
+        ),
         st.from_regex(r"[a-z ]{0,6}[0-9]{6,12}[a-z ]{0,6}"),
         # One of the two PINs itself, where an id is expected, with digits around it: a
         # random number would practically never hit a PIN.
         st.builds(
             "/{} {}{}{}".format,
-            st.sampled_from(["atladim", "aldim", "durum", "mod", "pnl"]),
+            st.sampled_from(["atladim", "aldim", "durum", "bakiye", "mod", "pnl"]),
             st.sampled_from(["", "0", "00", "5", "55"]),
             st.sampled_from([PIN, OTHER_PIN]),
             st.sampled_from(["", "9", "9990"]),
@@ -1329,7 +1912,8 @@ def test_a_stale_devam_with_pin_does_not_touch_the_pin_counter(world: World) -> 
 
 
 @pytest.mark.parametrize(
-    "message", ["/durum", "/pnl", "/risk", "/saglik", "/mod", "/mod auto", "/yardim", "/start"]
+    "message",
+    ["/durum", "/pnl", "/risk", "/bakiye", "/saglik", "/mod", "/mod auto", "/yardim", "/start"],
 )
 def test_read_only_commands_are_answered_whatever_their_age(world: World, message: str) -> None:
     fresh = world.text(message)
