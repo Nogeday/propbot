@@ -893,7 +893,8 @@ bulunmayan tek somut parça `/bakiye` ve kalan FTMO tamponlarının Telegram'da 
 gerektiren ve dolum bilgisi isteyen maddeler yazılmadı (ADR-0011 "Yapılmayanlar"; açık bulgu 89). Karar kaydı:
 `docs/adr/0011-telegram-bakiye-ve-ortak-hesap-matematigi.md`. **Kullanıcı onayı bekliyor.**
 
-Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c30405f` bozuk kayıt · `1d76145` `/bakiye`.
+Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c30405f` bozuk kayıt · `1d76145` `/bakiye` ·
+inceleme sonrası: `2874c4c` vekil doğrulayıcısı (host bitleri) · `a32534f` katı kayıt biçimi.
 
 ### Ortak hesap modülü (`src/propbot/risk/account.py`) — `b43227a`
 - Panelin hesabı (hedef ilerlemesi, toplam kayıp tamponu, beyan edilen günlük kayıp, elle girilen kaydın okunması)
@@ -906,12 +907,16 @@ Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c3
 - Testler: `tests/unit/test_risk_account.py`, `tests/property/test_risk_account_props.py`; modülün `notify`,
   `dashboard`, `signals`, `store`, `backtest` içe aktarmadığını tarayan test.
 
-### Bozuk bakiye kaydı (`risk/account.py`) — `c30405f`
+### Bozuk bakiye kaydı (`risk/account.py`) — `c30405f`, `a32534f`
 - Durum tablosundaki elle girilmiş bakiye kaydı elle bozulursa (float'a sığmayan tutar, `datetime` aralığı dışında
   zaman damgası, binlerce iç içe parantez) `parse_snapshot` `ValueError` yerine başka istisna veriyor, panelin canlı
-  ekranı (kaydı düzeltecek formun sayfası) açılmıyordu. Artık hepsi reddedilir ve ekran "okunamadı" notuyla
-  varsayılanı gösterir. Zaman damgası `datetime` aralığının iki gün içerisinde olmalıdır. Panel böyle bir kayıt
-  yazmaz; yalnızca elle düzenleme üretir.
+  ekranı (kaydı düzeltecek formun sayfası) açılmıyordu. Artık reddedilir ve ekran "okunamadı" notuyla varsayılanı
+  gösterir (`c30405f`). Panel böyle bir kayıt yazmaz; yalnızca elle düzenleme üretir.
+- Güvenlik incelemesi (aşağıda) ilk düzeltmenin iddiasının fazla geniş olduğunu gösterdi: herhangi bir uzunlukta,
+  panelin yazmadığı alanlar taşıyan ya da 1,8e308'lik tutarlı bir kayıt hâlâ sıradan bir beyan gibi okunuyordu.
+  Kayıt artık **biçim olarak** denetlenir (`a32534f`): en çok 256 karakter (çözümlemeden önce; biçimin üretebileceği
+  en uzun kayıt 159 karakter), tam olarak beş alan, tam sayı sürüm, pozitif ve en çok 2^53 kuruş tutar, `datetime`
+  aralığının iki gün içerisinde zaman damgası. Panelin yazdığı kayıtlar etkilenmez.
 
 ### `/bakiye` (`src/propbot/notify/commands.py`) — `1d76145`
 - Salt-okunur komut; SPEC §5.4'e ve yardım metnine eklendi. Yanıt örneği (gerçek FTMO profili, panelden beyan):
@@ -935,10 +940,21 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   (`::ffff:127.0.0.1` / `::ffff:7f00:1`). Doğrulayıcı "tek yazım" kuralını `str()` ile karşılaştırdığı için ret
   **nedeni** yorumlayıcıya göre değişiyor ve iki test düşüyordu (7020 geçti, 2 düştü). Adres iki durumda da
   reddediliyordu; açık yoktu. Eşlemeli adres artık türüne göre, tek nedenle (`trusted_proxy_not_private`) reddedilir.
+- İnceleme sonrası (`2874c4c`): tür denetimi host bitleri denetiminden sonra geldiği için `::ffff:127.0.0.1/104` gibi
+  bir giriş hâlâ "host bitleri" reddi alıyor, ipucu metni ağı yorumlayıcının kendi yazımıyla basıyor ve önerilen
+  yazım da bir sonraki adımda reddediliyordu. Denetim artık yazılan adrese göre, ayrıştırmanın hemen ardından
+  yapılır. Kabul edilen hiçbir giriş reddedilmedi, yeni hiçbir giriş kabul edilmedi (74.227 yazım karşılaştırıldı).
 
 ### Testler
-- Test sayısı (2026-11-28, tüm paket, bu makine, CPython 3.12.16): 7236 geçti, 0 atlandı — `uv run pytest -q`;
-  `ruff check`, `ruff format --check` ve `mypy --strict` (78 kaynak dosya) temiz.
+- Test sayısı (2026-11-28, tüm paket, bu makine, CPython 3.12.16; inceleme sonrası düzeltmelerle): 7253 geçti,
+  0 atlandı — `uv run pytest -q`; `ruff check`, `ruff format --check` ve `mypy --strict` (78 kaynak dosya) temiz.
+
+### Bağımsız inceleme
+- **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
+  yinelemiyor; yalnızca komut adı loglanıyor; BEKLEMEDE kopyada veritabanına dokunulmadan reddediliyor; hiçbir
+  biçimde yazmıyor; kayıttan yanıta metin geçemiyor (yalnızca sayılar); 74.227 vekil yazımında kabul/ret eski
+  sürümle aynı; panel görünümü 36.360 birleşimde eski sürümle aynı. İki düşük öncelikli bulgu çıktı, ikisi de
+  düzeltildi (`2874c4c`, `a32534f`).
 
 ## Açık bulgular
 
@@ -954,7 +970,7 @@ düzeltildi (F2-62). 87 son bağımsız denetimde eklendi; kullanıcı 2026-11-2
 (F2-72). 88 bu düzeltmenin denetiminde eklendi (önceden beri var, düşük öncelik).
 
 Durum (2026-11-28): 89–97 `/bakiye` çalışmasından ve 2026-11-13 arayüz isteğinin açık analizinden. 89 kullanıcı kararı
-bekliyor; 90–97 düşük öncelikli gözlemler.
+bekliyor; 93 aynı gün çözüldü; 90–92 ve 94–97 düşük öncelikli gözlemler.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1310,8 +1326,9 @@ bekliyor; 90–97 düşük öncelikli gözlemler.
 92. **Panelde işaretli sıfır (2026-11-28, kozmetik):** sıfıra yuvarlanan negatif bir tutar ya da oran panelde "−$0" /
     "%-0.0" olarak görünebilir (ör. limit tam dolduğunda float kalıntısı). Telegram yanıtında düzeltildi; panel metni
     yeniden düzenlemede bayt bayt korunduğu için dokunulmadı.
-93. **`parse_snapshot` iki zararsız hoşgörü taşıyor (2026-11-28):** `"v": true` ve `"v": 1.0` sürüm 1 sayılır;
-    `day_start_balance` anahtarı hiç yoksa "girilmedi" okunur. Panel ikisini de yazmaz.
+93. ~~**`parse_snapshot` iki zararsız hoşgörü taşıyor (2026-11-28):** `"v": true` ve `"v": 1.0` sürüm 1 sayılır;
+    `day_start_balance` anahtarı hiç yoksa "girilmedi" okunur. Panel ikisini de yazmaz.~~ **Çözüldü** (`a32534f`):
+    kayıt biçim olarak denetlenir; ikisi de artık "okunamadı"dır.
 94. **Prop günü hesabının ikinci kopyası (2026-11-28):** `signals/processor.py`'deki `current_prop_day(config, now_ms)`
     ile `risk/account.py`'deki `current_prop_day(venue, now_ms)` aynı kuralı iki yerde uygular.
 95. **CPython yama sürümü sabit değil (2026-11-28, karar gerekir):** `.python-version` `3.12` der; uv o anda en yeni

@@ -32,7 +32,7 @@ aktardığı için Telegram komutu panelden içe aktaramaz.
 - **`/bakiye` neyi raporlasın:** (A) ölçülmüş değerleri: Faz 3'teki MT5 köprüsü olmadan yok. (B) **Panelin gösterdiği
   beyan edilmiş / varsayılan değerleri, kaynağının etiketiyle.** (C) Faz 3'e kadar hiçbir şey.
 - **Bozuk kayıt:** (A) olduğu gibi bırak: elle bozulmuş bir kayıt paneli açılmaz hâle getiriyordu. (B) **Okuyan
-  fonksiyon panelin yazmadığı her şeyi reddetsin, ekran "okunamadı" desin.**
+  fonksiyon kaydı biçim olarak denetlesin, uymayanı reddetsin; ekran "okunamadı" desin.**
 
 ## Karar
 
@@ -53,17 +53,22 @@ aktardığı için Telegram komutu panelden içe aktaramaz.
    cümlesiyle biter. Güncel olmayan bir beyandan günlük kayıp hesaplanmaz.
 4. **Biçim:** negatif oran, para tutarlarındaki tipografik eksiyle ve yüzde işaretinin önünde yazılır (`−%10`);
    sıfıra yuvarlanan oran ya da tutar işaret taşımaz. Bu yalnızca Telegram yanıtı içindir; panel metni değişmedi.
-5. **Bozuk kayıt "okunamadı"dır.** `parse_snapshot` panelin yazmadığı her kaydı `ValueError` ile reddeder: float'a
-   sığmayan tam sayı tutar, `datetime`'ın tutabildiği aralığın iki gün içerisinde olmayan zaman damgası (gösterim en
-   çok 14 saatlik bir dilim kayması ve her iki yönde bir prop günü ekler), binlerce iç içe parantez. Önceden bunlar
-   başka istisnalarla panelin canlı ekranını (kaydı düzeltecek formun bulunduğu sayfayı) düşürüyordu.
+5. **Biçime uymayan kayıt "okunamadı"dır.** `parse_snapshot` kaydı biçim olarak denetler ve uymayanı yalnızca
+   `ValueError` ile reddeder: en çok 256 karakter (biçimin kendisi 159'dan uzununu üretemez; denetim çözümlemeden
+   önce yapılır, böylece iç içe parantez derinliği ve her yenilemedeki çözümleme işi de sınırlanır), tam olarak beş
+   alan, tam sayı sürüm, pozitif ve en çok 2^53 kuruş olan tutarlar (float'ın bir kuruşu ötekinden ayırabildiği son
+   değer) ve `datetime` aralığının iki gün içerisinde bir zaman damgası (gösterim en çok 14 saatlik bir dilim kayması
+   ve her iki yönde bir prop günü ekler). Önceden float'a sığmayan bir tutar, aralık dışı bir zaman damgası ya da
+   binlerce iç içe parantez başka istisnalarla panelin canlı ekranını (kaydı düzeltecek formun bulunduğu sayfayı)
+   düşürüyordu. Biçimi koruyup yalnızca bir rakamı değiştiren elle düzenleme bir beyandan ayırt edilemez: beyandır.
 
 ## Sonuçlar
 
 - Panelin çıktısı yeniden düzenlemede değişmedi: gerçek uygulama eski ve yeni kaynakla 490 yanıtta bayt bayt aynı
   çıktıyı verdi; `account_view` eski modülle 270.701 durumda karşılaştırıldı (kenar değerler, rastgele, uç
   sondalar; ham float'lar bit bit) ve tek fark, `datetime`'ın tutamadığı zaman damgalarında, iki sürümün de hata
-  verdiği yerde hata türüydü. Madde 5 bunun üstüne bilinçli bir davranış değişikliğidir (ayrı commit).
+  verdiği yerde hata türüydü. Madde 5 bunun üstüne bilinçli bir davranış değişikliğidir (ayrı commit'ler): panelin
+  kendi yazdığı kayıtlar etkilenmez, çünkü hep tam bu beş alanı taşırlar.
 - `/bakiye` ile panel aynı fonksiyonlardan beslenir: aynı beyan, aynı sayılar. İki küçük metin farkı bilerek var:
   güncel olmayan ve gün başı bakiyesi taşımayan bir beyanda panel "gün başı bakiyesi girilmedi", Telegram "önceki
   prop gününden … yeniden gir" der; madde 4'teki biçim yalnızca Telegram'dadır (açık bulgu 91, 92).

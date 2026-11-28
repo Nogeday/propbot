@@ -799,7 +799,7 @@ Madde madde durum: `CHANGELOG.md` Faz 2 bölümü.
   trailing türü için "hesaplanamıyor"); son 7 günün sinyalleri (en çok 1000 satır okunur, 25'i gösterilir) ve sinyal
   kayıtlarından türetilen açık/kapalı işlemler (en çok 50; "dolum değildir" notuyla). Ölçülmeyen değer ölçülmüş gibi
   gösterilmez. Hesap rakamlarının matematiği `src/propbot/risk/account.py`'dedir (ADR-0011) ve Telegram `/bakiye` ile
-  ortaktır; panelin yazmadığı (elle bozulmuş) bir bakiye kaydı "okunamadı" notuyla varsayılana düşer, ekranı düşürmez.
+  ortaktır; biçime uymayan (elle bozulmuş) bir bakiye kaydı "okunamadı" notuyla varsayılana düşer, ekranı düşürmez.
 - **Yerel kontrol:** Duraklat / Devam Et (yerel onay kutusu), Acil Kapat — KILL ve "KILL'i kaldır" (PIN; 5 yanlış / 15
   dk kilit Telegram ile ortak), "Telegram Durum/Test Özeti Gönder", elle bakiye girişi (onay kutusu). Aksiyonlar
   `Commands.handle` üzerinden Telegram komutlarıyla aynı kuraldan geçer; sonuç bayrakları geri okunarak doğrulanır
