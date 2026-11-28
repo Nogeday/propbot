@@ -25,11 +25,17 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
-from propbot.core.clock import utc_from_ms
+from propbot.core.clock import ms_from_datetime, utc_from_ms
 from propbot.core.propday import prop_day
 from propbot.risk.venue import DailyLossBasis, MaxLossType, VenueProfile
 
 _SNAPSHOT_VERSION: Final = 1
+# A stored instant must stay this far inside what datetime can hold. Showing it means a
+# zone shift (at most 14 hours) and one prop day in either direction, and that arithmetic
+# overflows at the two ends of the range.
+_INSTANT_MARGIN: Final = dt.timedelta(days=2)
+_MIN_INSTANT_MS: Final = ms_from_datetime(dt.datetime.min.replace(tzinfo=dt.UTC) + _INSTANT_MARGIN)
+_MAX_INSTANT_MS: Final = ms_from_datetime(dt.datetime.max.replace(tzinfo=dt.UTC) - _INSTANT_MARGIN)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -57,20 +63,33 @@ def snapshot_text(snapshot: ManualSnapshot) -> str:
 def _positive_finite(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError("not a number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:  # an integer with more digits than a float can hold
+        raise ValueError("not a positive finite number") from exc
     if not math.isfinite(number) or number <= 0:
         raise ValueError("not a positive finite number")
     return number
 
 
 def parse_snapshot(text: str) -> ManualSnapshot:
-    """Read the stored snapshot; ValueError for anything the panel did not write."""
-    data = json.loads(text)
+    """Read the stored snapshot; ValueError for anything the panel did not write.
+
+    Only ValueError: a record somebody edited by hand must read as unreadable, never take
+    down the screen or the command that shows it. Whatever is returned is safe to compute
+    and to display.
+    """
+    try:
+        data = json.loads(text)
+    except RecursionError as exc:  # brackets nested thousands deep
+        raise ValueError("snapshot is nested too deeply") from exc
     if not isinstance(data, dict) or data.get("v") != _SNAPSHOT_VERSION:
         raise ValueError("unknown snapshot format")
     entered = data.get("entered_at_ms")
     if isinstance(entered, bool) or not isinstance(entered, int):
         raise ValueError("entered_at_ms is not an integer")
+    if not _MIN_INSTANT_MS <= entered <= _MAX_INSTANT_MS:
+        raise ValueError("entered_at_ms is not an instant a clock can show")
     day_start = data.get("day_start_balance")
     return ManualSnapshot(
         balance=_positive_finite(data.get("balance")),

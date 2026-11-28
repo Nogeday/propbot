@@ -240,6 +240,41 @@ def test_unreadable_snapshot_falls_back_to_the_default_and_says_so(store: Store)
 @pytest.mark.parametrize(
     "text",
     [
+        '{"v": 1, "balance": 1'
+        + "0" * 400
+        + ', "equity": 1, "day_start_balance": null, "entered_at_ms": 1}',
+        '{"v": 1, "balance": 1, "equity": 1, "day_start_balance": null, "entered_at_ms": 1'
+        + "0" * 17
+        + "}",
+        '{"v": 1, "balance": 1, "equity": 1, "day_start_balance": null, "entered_at_ms": -1'
+        + "0" * 17
+        + "}",
+        "[" * 100_000,
+    ],
+    ids=[
+        "amount beyond any float",
+        "instant in year 3170843",
+        "instant long before year 1",
+        "nested too deeply",
+    ],
+)
+def test_a_hand_edited_snapshot_cannot_take_the_screen_down(store: Store, text: str) -> None:
+    # Only a hand edit of the state table produces these; each used to raise (OverflowError,
+    # ValueError, RecursionError) instead of reading as unreadable, and the page with the
+    # form that could repair the record did not open.
+    set_state(store, StateKey.MANUAL_ACCOUNT, text)
+
+    account = view_of(store).account
+
+    assert not account.manual
+    assert account.source.startswith("varsayılan")
+    assert account.balance_text == "$100000"
+    assert "okunamadı" in account.note
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         "[]",
         '{"v": 2, "balance": 1, "equity": 1, "day_start_balance": null, "entered_at_ms": 1}',
         '{"v": 1, "balance": -1, "equity": 1, "day_start_balance": null, "entered_at_ms": 1}',

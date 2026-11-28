@@ -10,6 +10,7 @@ import dataclasses
 import json
 import math
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -55,13 +56,21 @@ AMOUNTS = st.floats(min_value=0.01, max_value=10_000_000.0)
 POSITIVE = st.floats(min_value=0, exclude_min=True, allow_nan=False, allow_infinity=False)
 # Instants a clock can hand out: 2000-01-01 .. 2100-01-01 UTC, epoch milliseconds.
 INSTANTS = st.integers(946_684_800_000, 4_102_444_800_000)
+# Every instant a snapshot may carry: two days inside what datetime can hold
+# (0001-01-03T00:00:00Z .. 9999-12-29T23:59:59.999Z).
+FIRST_SHOWABLE_MS = -62_135_424_000_000
+LAST_SHOWABLE_MS = 253_402_127_999_999
+SHOWABLE_INSTANTS = st.integers(FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS)
+UNSHOWABLE_INSTANTS = st.integers(max_value=FIRST_SHOWABLE_MS - 1) | st.integers(
+    min_value=LAST_SHOWABLE_MS + 1
+)
 WAITS_MS = st.integers(0, 3 * 24 * HOUR_MS)
 SNAPSHOTS = st.builds(
     ManualSnapshot,
     balance=POSITIVE,
     equity=POSITIVE,
     day_start_balance=st.none() | POSITIVE,
-    entered_at_ms=st.integers(),
+    entered_at_ms=SHOWABLE_INSTANTS,
 )
 # The text the panel stores: a snapshot stamped by a clock.
 VALID_TEXTS = st.builds(
@@ -80,16 +89,12 @@ NON_AMOUNT_TEXTS = st.builds(
     st.sampled_from(["balance", "equity", "day_start_balance"]),
     NOT_AMOUNTS,
 )
-# What a damaged field may hold otherwise. Integers stay where a float can hold them and,
-# for `entered_at_ms`, where a clock can be. Beyond that the text is not refused as
-# unreadable: an integer too large for a float raises OverflowError inside
-# `parse_snapshot`, and an instant outside datetime's range raises (OverflowError, or
-# ValueError for the year) when its prop day is looked up, exactly as in the panel before
-# the arithmetic moved. That is an open finding, not a property, so no such text is drawn.
-DAMAGED_VALUES = (
-    st.none() | st.booleans() | st.integers(-(10**15), 10**15) | st.floats() | st.text(max_size=5)
+# What a damaged field may hold otherwise: any integer at all (one too large for a float,
+# an instant no date can hold), any float, a few characters of text.
+DAMAGED_VALUES = st.none() | st.booleans() | st.integers() | st.floats() | st.text(max_size=5)
+DAMAGED_INSTANTS = (
+    st.none() | st.booleans() | st.floats() | st.text(max_size=5) | st.integers() | INSTANTS
 )
-DAMAGED_INSTANTS = st.none() | st.booleans() | st.floats() | st.text(max_size=5) | INSTANTS
 CURRENCIES = st.sampled_from(["USD", "EUR", "GBP", "TRY"])
 
 
@@ -146,6 +151,25 @@ def buffer(venue: VenueProfile, *, balance: float, equity: float) -> TotalLossBu
 @given(snapshot=SNAPSHOTS)
 def test_a_stored_snapshot_reads_back_unchanged(snapshot: ManualSnapshot) -> None:
     assert parse_snapshot(snapshot_text(snapshot)) == snapshot
+
+
+@given(venue=venues(), entered_at_ms=UNSHOWABLE_INSTANTS, amount=POSITIVE, now_ms=INSTANTS)
+def test_an_instant_no_date_can_hold_is_refused_before_anybody_shows_it(
+    venue: VenueProfile, entered_at_ms: int, amount: float, now_ms: int
+) -> None:
+    text = json.dumps(
+        {
+            "v": 1,
+            "balance": amount,
+            "equity": amount,
+            "day_start_balance": None,
+            "entered_at_ms": entered_at_ms,
+        }
+    )
+
+    with pytest.raises(ValueError, match=r"^entered_at_ms is not an instant a clock can show$"):
+        parse_snapshot(text)
+    assert account_figures(venue, text, now_ms).unreadable
 
 
 # The values that must be refused are a small share of what is drawn, and they come in

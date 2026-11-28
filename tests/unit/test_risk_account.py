@@ -14,7 +14,7 @@ import pytest
 
 import propbot.risk
 from propbot.core.clock import ms_from_datetime
-from propbot.notify.format import fmt_signed_money
+from propbot.notify.format import ISTANBUL, fmt_clock, fmt_date, fmt_signed_money
 from propbot.risk import account as account_module
 from propbot.risk.account import (
     AccountFigures,
@@ -157,6 +157,12 @@ _FORMAT = "unknown snapshot format"
 _NOT_A_NUMBER = "not a number"
 _NOT_POSITIVE = "not a positive finite number"
 _NOT_AN_INSTANT = "entered_at_ms is not an integer"
+_NOT_SHOWABLE = "entered_at_ms is not an instant a clock can show"
+# Two days inside what datetime can hold: 0001-01-03T00:00:00Z and 9999-12-29T23:59:59.999Z.
+FIRST_SHOWABLE_MS = -62_135_424_000_000
+LAST_SHOWABLE_MS = 253_402_127_999_999
+# Far beyond the depth at which the JSON decoder gives up.
+NESTED_TOO_DEEP = "[" * 100_000
 
 
 @pytest.mark.parametrize(
@@ -201,6 +207,23 @@ _NOT_AN_INSTANT = "entered_at_ms is not an integer"
         pytest.param(stored(entered_at_ms=True), _NOT_AN_INSTANT, id="entered true"),
         pytest.param(stored(entered_at_ms=None), _NOT_AN_INSTANT, id="entered null"),
         pytest.param(stored_without("entered_at_ms"), _NOT_AN_INSTANT, id="entered missing"),
+        # An integer of 401 digits: float() itself overflows on it.
+        pytest.param(stored(balance=10**400), _NOT_POSITIVE, id="balance beyond any float"),
+        pytest.param(stored(equity=10**400), _NOT_POSITIVE, id="equity beyond any float"),
+        pytest.param(
+            stored(day_start_balance=10**400), _NOT_POSITIVE, id="day start beyond any float"
+        ),
+        pytest.param(stored(entered_at_ms=10**17), _NOT_SHOWABLE, id="entered in year 3170843"),
+        pytest.param(
+            stored(entered_at_ms=-(10**17)), _NOT_SHOWABLE, id="entered long before year 1"
+        ),
+        pytest.param(stored(entered_at_ms=10**400), _NOT_SHOWABLE, id="entered beyond any float"),
+        pytest.param(
+            stored(entered_at_ms=LAST_SHOWABLE_MS + 1), _NOT_SHOWABLE, id="entered 1 ms too late"
+        ),
+        pytest.param(
+            stored(entered_at_ms=FIRST_SHOWABLE_MS - 1), _NOT_SHOWABLE, id="entered 1 ms too early"
+        ),
     ],
 )
 def test_parse_snapshot_refuses_what_the_panel_did_not_write(text: str, reason: str) -> None:
@@ -220,6 +243,43 @@ def test_the_document_the_refusals_start_from_is_itself_accepted() -> None:
 def test_parse_snapshot_refuses_text_that_is_not_json(text: str) -> None:
     with pytest.raises(json.JSONDecodeError):
         parse_snapshot(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [NESTED_TOO_DEEP, '{"v": 1, "balance": ' + NESTED_TOO_DEEP],
+    ids=["the whole text", "inside a field"],
+)
+def test_parse_snapshot_refuses_absurd_nesting_like_any_other_text(text: str) -> None:
+    # The decoder raises RecursionError here; callers only expect ValueError.
+    with pytest.raises(ValueError, match=r"^snapshot is nested too deeply$"):
+        parse_snapshot(text)
+
+
+@pytest.mark.parametrize("entered_at_ms", [FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS])
+def test_the_first_and_the_last_instant_a_snapshot_may_carry(entered_at_ms: int) -> None:
+    assert parse_snapshot(stored(entered_at_ms=entered_at_ms)).entered_at_ms == entered_at_ms
+
+
+@pytest.mark.parametrize("entered_at_ms", [FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS])
+@pytest.mark.parametrize("time", ["00:00", "23:59"])
+@pytest.mark.parametrize(
+    "zone", ["Pacific/Kiritimati", "Etc/GMT+12", "Europe/Prague", "America/New_York"]
+)
+def test_an_accepted_instant_can_be_shown_in_the_farthest_zones(
+    zone: str, time: str, entered_at_ms: int
+) -> None:
+    # UTC+14 and UTC-12 are the two ends of the map. Whatever parse_snapshot lets through
+    # must survive the prop-day lookup and the Istanbul wall clock of the source label.
+    venue = VENUE.model_copy(update={"daily_reset": DailyReset(tz=zone, time=time)})
+
+    figures = account_figures(venue, stored(entered_at_ms=entered_at_ms), NOW_MS)
+
+    assert figures.source is FigureSource.MANUAL
+    assert figures.stale
+    assert current_prop_day(venue, entered_at_ms).year in (1, 9999)
+    assert fmt_date(entered_at_ms, ISTANBUL)[-5:] in ("01-03", "12-30")
+    assert len(fmt_clock(entered_at_ms, ISTANBUL)) == 5
 
 
 # --- prop day and where the figures come from -------------------------------------------------
@@ -305,6 +365,11 @@ def test_staleness_follows_the_real_reset_on_a_25_hour_day() -> None:
         stored(v=2),
         stored(equity=-1),
         stored(entered_at_ms=1.5),
+        # A record edited by hand: each of these used to raise instead of being refused.
+        stored(balance=10**400),
+        stored(entered_at_ms=10**17),
+        stored(entered_at_ms=LAST_SHOWABLE_MS + 1),
+        NESTED_TOO_DEEP,
     ],
 )
 def test_unreadable_text_gives_the_default_and_says_so(text: str) -> None:
