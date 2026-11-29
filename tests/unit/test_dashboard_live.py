@@ -323,6 +323,42 @@ def test_manual_values_go_stale_when_the_prop_day_changes(
     assert (account.declared_daily is None) is stale
 
 
+@pytest.mark.parametrize(
+    ("day_start", "note"),
+    [
+        pytest.param(
+            100_500.0,
+            "elle girilen değerler önceki prop gününden: bugün için yeniden gir",
+            id="with a day-start balance",
+        ),
+        pytest.param(
+            None,
+            "gün başı bakiyesi girilmedi: beyan edilen günlük kayıp hesaplanmıyor",
+            id="without one",
+        ),
+    ],
+)
+def test_the_note_of_a_stale_snapshot_names_what_is_missing_first(
+    store: Store, day_start: float | None, note: str
+) -> None:
+    # Entered two days ago. The screen has two reasons not to compute a daily loss; a missing
+    # day-start balance is named before staleness, as it was before the arithmetic moved to
+    # risk.account. The order is part of the screen's text.
+    snapshot = ManualSnapshot(
+        balance=101_000.0,
+        equity=101_000.0,
+        day_start_balance=day_start,
+        entered_at_ms=NOW_MS - 2 * DAY_MS,
+    )
+    set_state(store, StateKey.MANUAL_ACCOUNT, snapshot_text(snapshot))
+
+    account = view_of(store).account
+
+    assert account.stale
+    assert account.declared_daily is None
+    assert account.declared_daily_note == note
+
+
 # --- signals and derived trades ---------------------------------------------------------------
 
 
