@@ -56,9 +56,10 @@ aktardığı için Telegram komutu panelden içe aktaramaz.
 5. **Biçime uymayan kayıt "okunamadı"dır.** `parse_snapshot` kaydı biçim olarak denetler ve uymayanı yalnızca
    `ValueError` ile reddeder: en çok 256 karakter (biçimin kendisi 159'dan uzununu üretemez; denetim çözümlemeden
    önce yapılır, böylece iç içe parantez derinliği ve her yenilemedeki çözümleme işi de sınırlanır), tam olarak beş
-   alan, tam sayı sürüm, pozitif ve en çok 2^53 kuruş olan tutarlar (float'ın bir kuruşu ötekinden ayırabildiği son
-   değer) ve `datetime` aralığının iki gün içerisinde bir zaman damgası (gösterim en çok 14 saatlik bir dilim kayması
-   ve her iki yönde bir prop günü ekler). Önceden float'a sığmayan bir tutar, aralık dışı bir zaman damgası ya da
+   alan, tam sayı sürüm, pozitif ve en çok 10^12 olan tutarlar (panelin formu virgülden önce en çok on iki hane alır;
+   o büyüklüğe kadar float her kuruşu ayrı tutar, iki ondalıklı tutarlar ancak 2^46 ≈ 7×10^13'ten sonra çakışır) ve
+   `datetime` aralığının iki gün içerisinde bir zaman damgası (gösterim bir günden kısa bir dilim kayması ve her iki
+   yönde bir prop günü ekler). Önceden float'a sığmayan bir tutar, aralık dışı bir zaman damgası ya da
    binlerce iç içe parantez başka istisnalarla panelin canlı ekranını (kaydı düzeltecek formun bulunduğu sayfayı)
    düşürüyordu. Biçimi koruyup yalnızca bir rakamı değiştiren elle düzenleme bir beyandan ayırt edilemez: beyandır.
 

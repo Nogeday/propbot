@@ -894,7 +894,8 @@ gerektiren ve dolum bilgisi isteyen maddeler yazılmadı (ADR-0011 "Yapılmayanl
 `docs/adr/0011-telegram-bakiye-ve-ortak-hesap-matematigi.md`. **Kullanıcı onayı bekliyor.**
 
 Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c30405f` bozuk kayıt · `1d76145` `/bakiye` ·
-inceleme sonrası: `2874c4c` vekil doğrulayıcısı (host bitleri) · `a32534f` katı kayıt biçimi.
+inceleme sonrası: `2874c4c` vekil doğrulayıcısı (host bitleri) · `a32534f` katı kayıt biçimi · `8b0e71b` tutar sınırı
+ve iki gerekçe · `b16b215` panelde iki ret nedeninin sırası (test).
 
 ### Ortak hesap modülü (`src/propbot/risk/account.py`) — `b43227a`
 - Panelin hesabı (hedef ilerlemesi, toplam kayıp tamponu, beyan edilen günlük kayıp, elle girilen kaydın okunması)
@@ -915,8 +916,13 @@ inceleme sonrası: `2874c4c` vekil doğrulayıcısı (host bitleri) · `a32534f`
 - Güvenlik incelemesi (aşağıda) ilk düzeltmenin iddiasının fazla geniş olduğunu gösterdi: herhangi bir uzunlukta,
   panelin yazmadığı alanlar taşıyan ya da 1,8e308'lik tutarlı bir kayıt hâlâ sıradan bir beyan gibi okunuyordu.
   Kayıt artık **biçim olarak** denetlenir (`a32534f`): en çok 256 karakter (çözümlemeden önce; biçimin üretebileceği
-  en uzun kayıt 159 karakter), tam olarak beş alan, tam sayı sürüm, pozitif ve en çok 2^53 kuruş tutar, `datetime`
+  en uzun kayıt 159 karakter), tam olarak beş alan, tam sayı sürüm, pozitif ve en çok 10^12 tutar, `datetime`
   aralığının iki gün içerisinde zaman damgası. Panelin yazdığı kayıtlar etkilenmez.
+- Tutar sınırı önce 2^53 / 100 seçilmiş ve "float'ın kuruşu ayırabildiği son değer" diye gerekçelendirilmişti; hesap
+  incelemesi bunun yanlış olduğunu gösterdi (kuruşlar 2^46 ≈ 7×10^13'ten sonra çakışır: `80000000000000.07` yazılan
+  kayıt `$80000000000000.06` olarak görünüyordu). Sınır artık panelin formunun kabul ettiği on iki hanedir
+  (`8b0e71b`). Aynı commit, "dilim kayması en çok 14 saat" açıklamasını da düzeltti: yıl 1'in yerel ortalama
+  saatleri 15:56'ya kadar çıkar (Manila); iki günlük pay bunu zaten karşılıyordu.
 
 ### `/bakiye` (`src/propbot/notify/commands.py`) — `1d76145`
 - Salt-okunur komut; SPEC §5.4'e ve yardım metnine eklendi. Yanıt örneği (gerçek FTMO profili, panelden beyan):
@@ -946,7 +952,7 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   yapılır. Kabul edilen hiçbir giriş reddedilmedi, yeni hiçbir giriş kabul edilmedi (74.227 yazım karşılaştırıldı).
 
 ### Testler
-- Test sayısı (2026-11-28, tüm paket, bu makine, CPython 3.12.16; inceleme sonrası düzeltmelerle): 7253 geçti,
+- Test sayısı (2026-11-29, tüm paket, bu makine, CPython 3.12.16; inceleme sonrası düzeltmelerle): 7264 geçti,
   0 atlandı — `uv run pytest -q`; `ruff check`, `ruff format --check` ve `mypy --strict` (78 kaynak dosya) temiz.
 
 ### Bağımsız inceleme
@@ -955,6 +961,17 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   biçimde yazmıyor; kayıttan yanıta metin geçemiyor (yalnızca sayılar); 74.227 vekil yazımında kabul/ret eski
   sürümle aynı; panel görünümü 36.360 birleşimde eski sürümle aynı. İki düşük öncelikli bulgu çıktı, ikisi de
   düzeltildi (`2874c4c`, `a32534f`).
+- **Hesap bakışı (tamamlandı):** formüller doğrulanmış FTMO kurallarıyla, SPEC §8.1 ve ADR-0009 madde 5 ile
+  karşılaştırıldı; "kalan en çok" yalnızca gerçekten üst sınır olduğunda yazılıyor. Tam kuruşlu 115.582 beyanda
+  `/bakiye` metnindeki her tutar tam rasyonel aritmetikle aynı, her oran yarım adım içinde; "kalan" + "kayıp" her
+  zaman limite eşit. Panel ile `/bakiye` 25.000 rastgele beyanda aynı tutarları taşıyor. Reset anı, 25 ve 23 saatlik
+  günler doğru. Bir düşük öncelikli bulgu (yukarıdaki iki yanlış gerekçe) düzeltildi (`8b0e71b`).
+- **Test gücü (mutasyon):** son yazılan koda (kayıt biçimi, günlük limit, `/bakiye` biçimlendirmesi, panelde
+  yeniden düzenlenen fonksiyonlar, vekil denetimi) 55 kasıtlı hata eklendi; 54'ü testlerce yakalandı. Kaçan tek
+  hata, panelde iki ret nedeninin sırasıydı; onu sabitleyen test eklendi (`b16b215`) ve o da yakalanıyor. İlk
+  sürümler yazarlarınca ayrıca 120 mutasyonla sınanmıştı (hiçbiri kaçmadı).
+- İlk iki inceleme denemesinde ajanların çoğu API bağlantı hatasıyla sonuç döndüremedi; yukarıdakiler tamamlanan
+  bakışlardır.
 
 ## Açık bulgular
 
