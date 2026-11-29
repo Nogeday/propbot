@@ -532,10 +532,11 @@ id {signal_id} · bar {NY saati} NY / {TR saati} TR
   ("varsayılan" = venue profili; "elle girildi · tarih" = panelden beyan; prop günü değiştiyse "güncel değil"), Faz 1 /
   Faz 2 hedef ilerlemesi, toplam kayıp tamponundan kalan (tutar, yüzde, taban), gün başı bakiyesi beyan edildiyse
   firmanın günlük limitinden kalan (tutar, yüzde, kayıp; baz reset anındaki özsermayeye de bağlıysa "kalan en çok") ve
-  botun günlük bütçe defteri. Sayılar panelinkilerle aynı fonksiyonlardan gelir (`src/propbot/risk/account.py`); her
-  yanıt "Bu değerler ölçüm değildir …" cümlesiyle biter. Tek işlem, yazma yok; her yaşta yanıtlanır; BEKLEMEDE
-  kopyada reddedilir. Negatif oran `−%10` biçiminde yazılır; sıfıra yuvarlanan değer işaret taşımaz. Ölçülmüş
-  bakiye, pozisyon kapatma (`/kapat`) ve dolum mesajları Faz 3'tedir.
+  botun günlük bütçe defteri. Sayılar panelinkilerle aynı fonksiyonlardan gelir (`src/propbot/risk/account.py`); rakam
+  taşıyan her yanıt "Bu değerler ölçüm değildir …" cümlesiyle biter. Tek işlem, yazma yok; her yaşta yanıtlanır;
+  BEKLEMEDE kopyada reddedilir. Negatif oran `−%10` biçiminde yazılır; sıfıra yuvarlanan değer işaret taşımaz. Ölçülmüş
+  bakiye, pozisyon kapatma ve dolum mesajları Faz 3 işidir (pozisyon kapatma §11'de `/kill`'e bağlıdır; ayrı bir
+  `/kapat` komutu karar bekliyor: CHANGELOG açık bulgu 89).
 - Telegram hatası motoru asla bloklamaz (giden kutusu + üstel geri çekilme, en çok 30 sn).
 
 ### 5.5 Heartbeat ve alarm süresi

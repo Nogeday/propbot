@@ -895,7 +895,8 @@ gerektiren ve dolum bilgisi isteyen maddeler yazılmadı (ADR-0011 "Yapılmayanl
 
 Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c30405f` bozuk kayıt · `1d76145` `/bakiye` ·
 inceleme sonrası: `2874c4c` vekil doğrulayıcısı (host bitleri) · `a32534f` katı kayıt biçimi · `8b0e71b` tutar sınırı
-ve iki gerekçe · `b16b215` panelde iki ret nedeninin sırası (test).
+ve iki gerekçe · `b16b215` panelde iki ret nedeninin sırası (test) · `557b6b4` tek prop günü kuralı, kalan pay,
+yinelenen alan adı, iki özellik testi.
 
 ### Ortak hesap modülü (`src/propbot/risk/account.py`) — `b43227a`
 - Panelin hesabı (hedef ilerlemesi, toplam kayıp tamponu, beyan edilen günlük kayıp, elle girilen kaydın okunması)
@@ -952,15 +953,18 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   yapılır. Kabul edilen hiçbir giriş reddedilmedi, yeni hiçbir giriş kabul edilmedi (74.227 yazım karşılaştırıldı).
 
 ### Testler
-- Test sayısı (2026-11-29, tüm paket, bu makine, CPython 3.12.16; inceleme sonrası düzeltmelerle): 7264 geçti,
+- Test sayısı (2026-11-29, tüm paket, bu makine, CPython 3.12.16; inceleme sonrası düzeltmelerle): 7267 geçti,
   0 atlandı — `uv run pytest -q`; `ruff check`, `ruff format --check` ve `mypy --strict` (78 kaynak dosya) temiz.
+  Bu tek bir koşunun sonucudur: önceden beri var olan bir özellik testi rastgele girdilerle ara sıra düşer (açık
+  bulgu 98).
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
   yinelemiyor; yalnızca komut adı loglanıyor; BEKLEMEDE kopyada veritabanına dokunulmadan reddediliyor; hiçbir
   biçimde yazmıyor; kayıttan yanıta metin geçemiyor (yalnızca sayılar); 74.227 vekil yazımında kabul/ret eski
-  sürümle aynı; panel görünümü 36.360 birleşimde eski sürümle aynı. İki düşük öncelikli bulgu çıktı, ikisi de
-  düzeltildi (`2874c4c`, `a32534f`).
+  sürümle aynı; panel görünümü 36.360 birleşimde eski sürümle aynıydı (incelemenin gördüğü hâl; `a32534f`'ten
+  sonra biçime uymayan elle düzenlenmiş kayıtlar bilerek "okunamadı" okunur). İki düşük öncelikli bulgu çıktı,
+  ikisi de düzeltildi (`2874c4c`, `a32534f`).
 - **Hesap bakışı (tamamlandı):** formüller doğrulanmış FTMO kurallarıyla, SPEC §8.1 ve ADR-0009 madde 5 ile
   karşılaştırıldı; "kalan en çok" yalnızca gerçekten üst sınır olduğunda yazılıyor. Tam kuruşlu 115.582 beyanda
   `/bakiye` metnindeki her tutar tam rasyonel aritmetikle aynı, her oran yarım adım içinde; "kalan" + "kayıp" her
@@ -970,8 +974,18 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   yeniden düzenlenen fonksiyonlar, vekil denetimi) 55 kasıtlı hata eklendi; 54'ü testlerce yakalandı. Kaçan tek
   hata, panelde iki ret nedeninin sırasıydı; onu sabitleyen test eklendi (`b16b215`) ve o da yakalanıyor. İlk
   sürümler yazarlarınca ayrıca 120 mutasyonla sınanmıştı (hiçbiri kaçmadı).
-- İlk iki inceleme denemesinde ajanların çoğu API bağlantı hatasıyla sonuç döndüremedi; yukarıdakiler tamamlanan
-  bakışlardır.
+- **Doküman bakışı (tamamlandı):** bu çalışmanın dokümanlarındaki her iddia kodla ve git ile karşılaştırıldı;
+  örnek `/bakiye` yanıtı karakter karakter yeniden üretildi. Dokuz bulgudan üçü ikinci inceleyicide de doğrulandı
+  (hepsi düşük): açık bulgu 94'teki kopya sayısı, durum satırında 95'in karar bekleyenler arasında anılmaması ve
+  bu değişikliğin dışında, önceden beri var olan kararsız bir özellik testi (açık bulgu 98). Çürütülen altı bulgu
+  ifade düzeyindeydi; kolay olanları yine de netleştirildi (SPEC §5.4, runbook, ADR-0011).
+- **Kurallar ve test bütünlüğü bakışı (tamamlandı):** değişiklikte emir kodu, koda gömülü kural değeri, yeni
+  bağımlılık ya da katman ihlali yok; önceden var olan testlerde gevşetilen ya da silinen doğrulama yok; her commit
+  kendi testleriyle tek başına geçiyor; dürüstlük etiketleri 16 durumda yerinde ve 12 mutasyonun hepsi yakalanıyor.
+  Yedi bulgudan dördü doğrulandı (hepsi düşük) ve düzeltildi (`557b6b4`): iki özellik testi adını taşıdığı durumu
+  neredeyse hiç üretmiyordu, açık bulgu 94 ve durum satırı eksikti.
+- İlk iki inceleme denemesinde ajanların çoğu API bağlantı hatasıyla sonuç döndüremedi; bakışlar sonra ayrı ayrı
+  yeniden çalıştırıldı ve yukarıdaki beşi tamamlandı.
 
 ## Açık bulgular
 
@@ -986,8 +1000,9 @@ güvenli sapma" olarak onaylandı; 74'teki erteleme onaylandı. 86 kararların u
 düzeltildi (F2-62). 87 son bağımsız denetimde eklendi; kullanıcı 2026-11-20'de karar verdi ve aynı gün çözüldü
 (F2-72). 88 bu düzeltmenin denetiminde eklendi (önceden beri var, düşük öncelik).
 
-Durum (2026-11-28): 89–97 `/bakiye` çalışmasından ve 2026-11-13 arayüz isteğinin açık analizinden. 89 kullanıcı kararı
-bekliyor; 93 aynı gün çözüldü; 90–92 ve 94–97 düşük öncelikli gözlemler.
+Durum (2026-11-29): 89–98 `/bakiye` çalışmasından, 2026-11-13 arayüz isteğinin açık analizinden ve bağımsız
+incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 98 önceden beri var olan bir test sorunu
+(düzeltilmedi); 90–92, 94, 96 ve 97 düşük öncelikli gözlemler.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1337,17 +1352,20 @@ bekliyor; 93 aynı gün çözüldü; 90–92 ve 94–97 düşük öncelikli göz
     gibi bir adres `is_loopback_host` denetimini geçer, ama `Host` izin listesi yalnızca `127.0.0.1`, `localhost` ve
     `[::1]` içerir; o adreste açılan panel her isteğe 421 verir. Güvenli yöndedir (hiçbir şey açılmaz); SPEC §6.8
     yalnızca iki adresi sayar.
-91. **Panel ile `/bakiye` arasında iki metin farkı (2026-11-28):** güncel olmayan ve gün başı bakiyesi taşımayan bir
-    beyanda panel "gün başı bakiyesi girilmedi", Telegram "önceki prop gününden … yeniden gir" der. İkisinde de "önceki
-    prop gününden" ifadesi, sunucu saati geri alınıp kayıt ileri tarihli kaldığında da çıkar.
+91. **Panel ile `/bakiye` arasındaki sunum farkları (2026-11-28):** (a) güncel olmayan ve gün başı bakiyesi taşımayan
+    bir beyanda panel "gün başı bakiyesi girilmedi", Telegram "önceki prop gününden … yeniden gir" der; (b) günlük
+    satırda panel kullanılan payı, Telegram kalan payı yazar (tutarlar aynıdır). Ayrıca ikisinde de "önceki prop
+    gününden" ifadesi, sunucu saati geri alınıp kayıt ileri tarihli kaldığında da çıkar.
 92. **Panelde işaretli sıfır (2026-11-28, kozmetik):** sıfıra yuvarlanan negatif bir tutar ya da oran panelde "−$0" /
     "%-0.0" olarak görünebilir (ör. limit tam dolduğunda float kalıntısı). Telegram yanıtında düzeltildi; panel metni
     yeniden düzenlemede bayt bayt korunduğu için dokunulmadı.
 93. ~~**`parse_snapshot` iki zararsız hoşgörü taşıyor (2026-11-28):** `"v": true` ve `"v": 1.0` sürüm 1 sayılır;
     `day_start_balance` anahtarı hiç yoksa "girilmedi" okunur. Panel ikisini de yazmaz.~~ **Çözüldü** (`a32534f`):
     kayıt biçim olarak denetlenir; ikisi de artık "okunamadı"dır.
-94. **Prop günü hesabının ikinci kopyası (2026-11-28):** `signals/processor.py`'deki `current_prop_day(config, now_ms)`
-    ile `risk/account.py`'deki `current_prop_day(venue, now_ms)` aynı kuralı iki yerde uygular.
+94. **Prop günü hesabının ikinci kopyası (2026-11-28; 2026-11-29'da düzeltildi):** kural üç yerde yazılıydı:
+    `signals/processor.py` `current_prop_day(config, now_ms)`, `risk/account.py` `current_prop_day(venue, now_ms)` ve
+    `notify/commands.py` `Commands._prop_day`; `/bakiye` tek yanıtta son ikisini birlikte kullanıyordu. Komut
+    modülündeki artık `risk/account`'takine devreder (`557b6b4`); kalan iki kopya `processor` ve `account`'tır.
 95. **CPython yama sürümü sabit değil (2026-11-28, karar gerekir):** `.python-version` `3.12` der; uv o anda en yeni
     3.12 yamasını kurar. `e7d763d`'deki iki test bu yüzden bir makinede geçip öbüründe düşüyordu. Yama sürümünü
     sabitlemek (ör. `3.12.16`) ya da testleri birden çok yamada koşmak bir karardır.
@@ -1357,3 +1375,14 @@ bekliyor; 93 aynı gün çözüldü; 90–92 ve 94–97 düşük öncelikli göz
 97. **"Sıfır yapay zekâ tokenı" testle korunmuyor (2026-11-28):** çalışan bot ve panelde model/SDK çağrısı yoktur
     (tarandı: `src/`, `pyproject.toml`, `uv.lock`), ama bunu zorlayan bir içe aktarma taraması yok; panel için
     ADR-0009 madde 3'te yazılıdır, Telegram katmanı için ayrı bir cümle yoktur.
+98. **Kararsız özellik testi, önceden beri var (2026-11-29, bu değişikliğin dışında; düzeltilmedi):**
+    `tests/property/test_strategy_ny_orb_fvg_props.py::test_random_walk_days_keep_every_property` derandomize değildir
+    (koşu başına 12 rastgele örnek) ve `HEAD`'de düşüren girdileri vardır: `seed=63268`, `tf_seconds=300`,
+    `fill_model=tv_ohlc`, `trail_mode="Percent step"`, `trail_pct=0.05`, `stop_method="FVG Buffer"` ile
+    `loss_side >= TICK - 1e-9` doğrulaması düşer (LONG, giriş 5019.5, ilk stop 5019.98875). Testin kendi parametre
+    uzayından eşit olasılıkla alınan 600 örneğin 3'ü düşer; yaklaşık 80 tam koşudan biri kırmızı olur ve Hypothesis
+    düşen örneği yerel veritabanına (`.hypothesis/`) kaydedip o makinede her koşuda yeniden oynatır (F2-67'deki etki).
+    Görünen neden F2-69 ile aynı sınıftır: `tv_ohlc` dolum modelinde ilk stop, dolum barının `on_bar`'ından sonra
+    kilitlenir ve yüzdelik iz süren stop onu o sırada girişin ötesine taşımış olabilir; `pessimistic` modelde özellik
+    tutar. Yani büyük olasılıkla doğrulama fazla katıdır, ama motorun davranışı olup olmadığı incelenmedi. Strateji,
+    motor ve bu test `85ee363..HEAD` arasında değişmedi.

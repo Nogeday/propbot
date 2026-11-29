@@ -49,14 +49,14 @@ aktardığı için Telegram komutu panelden içe aktaramaz.
    gibi reddedilir. Emir kodu yoktur.
 3. **Dürüstlük kuralı aynen geçerlidir** (ADR-0009 madde 5): bakiye "varsayılan" ya da "elle girildi · tarih"
    etiketiyle, prop günü değiştiyse "güncel değil" ekiyle yazılır; günlük satır "beyan" der; günlük kayıp bazı
-   reset anındaki özsermayeye de bağlıysa kalan "en çok" diye yazılır; her yanıt "Bu değerler ölçüm değildir …"
-   cümlesiyle biter. Güncel olmayan bir beyandan günlük kayıp hesaplanmaz.
+   reset anındaki özsermayeye de bağlıysa kalan "en çok" diye yazılır; rakam taşıyan her yanıt "Bu değerler ölçüm
+   değildir …" cümlesiyle biter. Güncel olmayan bir beyandan günlük kayıp hesaplanmaz.
 4. **Biçim:** negatif oran, para tutarlarındaki tipografik eksiyle ve yüzde işaretinin önünde yazılır (`−%10`);
    sıfıra yuvarlanan oran ya da tutar işaret taşımaz. Bu yalnızca Telegram yanıtı içindir; panel metni değişmedi.
 5. **Biçime uymayan kayıt "okunamadı"dır.** `parse_snapshot` kaydı biçim olarak denetler ve uymayanı yalnızca
    `ValueError` ile reddeder: en çok 256 karakter (biçimin kendisi 159'dan uzununu üretemez; denetim çözümlemeden
    önce yapılır, böylece iç içe parantez derinliği ve her yenilemedeki çözümleme işi de sınırlanır), tam olarak beş
-   alan, tam sayı sürüm, pozitif ve en çok 10^12 olan tutarlar (panelin formu virgülden önce en çok on iki hane alır;
+   alan ve her biri bir kez, tam sayı sürüm, pozitif ve en çok 10^12 olan tutarlar (panelin formu virgülden önce en çok on iki hane alır;
    o büyüklüğe kadar float her kuruşu ayrı tutar, iki ondalıklı tutarlar ancak 2^46 ≈ 7×10^13'ten sonra çakışır) ve
    `datetime` aralığının iki gün içerisinde bir zaman damgası (gösterim bir günden kısa bir dilim kayması ve her iki
    yönde bir prop günü ekler). Önceden float'a sığmayan bir tutar, aralık dışı bir zaman damgası ya da
@@ -70,9 +70,12 @@ aktardığı için Telegram komutu panelden içe aktaramaz.
   sondalar; ham float'lar bit bit) ve tek fark, `datetime`'ın tutamadığı zaman damgalarında, iki sürümün de hata
   verdiği yerde hata türüydü. Madde 5 bunun üstüne bilinçli bir davranış değişikliğidir (ayrı commit'ler): panelin
   kendi yazdığı kayıtlar etkilenmez, çünkü hep tam bu beş alanı taşırlar.
-- `/bakiye` ile panel aynı fonksiyonlardan beslenir: aynı beyan, aynı sayılar. İki küçük metin farkı bilerek var:
-  güncel olmayan ve gün başı bakiyesi taşımayan bir beyanda panel "gün başı bakiyesi girilmedi", Telegram "önceki
-  prop gününden … yeniden gir" der; madde 4'teki biçim yalnızca Telegram'dadır (açık bulgu 91, 92).
+- `/bakiye` ile panel aynı fonksiyonlardan beslenir: aynı beyan, aynı tutarlar (25.000 rastgele beyanda satır satır
+  karşılaştırıldı). Yanıttaki her sayı, günlük limitten kalan pay dahil, `risk/account.py`'den gelir. Üç sunum farkı
+  bilerek var: günlük satırda panel **kullanılan** payı ("kayıp … (%17.6) · kalan …"), Telegram **kalan** payı
+  ("kalan … (%82.4) · kayıp …") öne koyar; güncel olmayan ve gün başı bakiyesi taşımayan bir beyanda panel "gün başı
+  bakiyesi girilmedi", Telegram "önceki prop gününden … yeniden gir" der; madde 4'teki biçim yalnızca
+  Telegram'dadır (açık bulgu 91, 92).
 - Değerler kullanıcının beyanıdır; yanlış girilirse yanlıştır. Faz 3'te köprünün hesap raporu aynı fonksiyonları
   ölçülmüş değerlerle besleyecek ve elle giriş kalkacak (ADR-0009).
 - Telegram'ın komut kümesi bir salt-okunur komutla büyüdü (SPEC §5.4; yardım metni ve testte sabitlenen küme).
