@@ -957,6 +957,8 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   0 atlandı — `uv run pytest -q`; `ruff check`, `ruff format --check` ve `mypy --strict` (78 kaynak dosya) temiz.
   Bu tek bir koşunun sonucudur: önceden beri var olan bir özellik testi rastgele girdilerle ara sıra düşer (açık
   bulgu 98).
+- Bulgu 98 aynı gün ayrı bir işte çözüldü (`00caf25`; yalnızca test değişti). O commit'le paket 7268 testtir (bir
+  yeni test; 7268 geçti, 0 atlandı) ve yukarıdaki "ara sıra düşer" notu geçerliliğini yitirdi.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1001,8 +1003,9 @@ düzeltildi (F2-62). 87 son bağımsız denetimde eklendi; kullanıcı 2026-11-2
 (F2-72). 88 bu düzeltmenin denetiminde eklendi (önceden beri var, düşük öncelik).
 
 Durum (2026-11-29): 89–98 `/bakiye` çalışmasından, 2026-11-13 arayüz isteğinin açık analizinden ve bağımsız
-incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 98 önceden beri var olan bir test sorunu
-(düzeltilmedi); 90–92, 94, 96 ve 97 düşük öncelikli gözlemler.
+incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 98 önceden beri var olan bir test sorunuydu
+ve çözüldü (`00caf25`); 90–92, 94, 96 ve 97 düşük öncelikli gözlemler. 99 bulgu 98'in doğrulamasında eklendi (önceden
+beri var, düşük öncelik).
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1270,6 +1273,11 @@ incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 
     zaten başa baş runner stop'udur; kayıttaki ilk stop giriş fiyatı olur ve R 1 tick'lik riskle şişer. Yalnızca parite
     koşusunun istatistiklerini etkiler (karar koşuları `pessimistic`); parite eşleşmesi fiyatlarla yapıldığı için
     eşleşmeyi değiştirmez.
+    **İz süren stop'ta da (2026-11-29, bulgu 98'in incelemesinden):** NY ORB'da (ve F2-69'a göre Master S1'de) dolum
+    barı `trailActR × R` kârda kapanırsa betik o kapanışta iz adımını atar ve `tv_ohlc` kaydındaki ilk stop o adımdır;
+    R gerçek ilk risk yerine |dolum − iz stop'u| ile (en az 1 tick) bölünür. Bulgu 98'in örneğinde aynı işlem 0,079R
+    okunur; gerçek ilk riskle (3,0 puan) 0,013R'dir. O testin parametre uzayında 44.524 `tv_ohlc` işleminin 55'inde
+    görüldü. Etkisi aynıdır: yalnızca parite koşusunun istatistikleri.
 78. **G4 ufku firma kuralına bağlı değil — kısmen kapandı (2026-11-19, F2-47):** G4 artık yalnızca varsayılan ufuk
     (1000 piyasa günü), atlama 0, varsayılan tohum ve karar yol sayısıyla geçer; seçerek geçirmek mümkün değil. Açık
     kalan: 1000 gün bir mühendislik seçimidir; FTMO programında süre sınırı olup olmadığı resmi sayfadan doğrulanmalı
@@ -1375,7 +1383,7 @@ incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 
 97. **"Sıfır yapay zekâ tokenı" testle korunmuyor (2026-11-28):** çalışan bot ve panelde model/SDK çağrısı yoktur
     (tarandı: `src/`, `pyproject.toml`, `uv.lock`), ama bunu zorlayan bir içe aktarma taraması yok; panel için
     ADR-0009 madde 3'te yazılıdır, Telegram katmanı için ayrı bir cümle yoktur.
-98. **Kararsız özellik testi, önceden beri var (2026-11-29, bu değişikliğin dışında; düzeltilmedi):**
+98. ~~**Kararsız özellik testi, önceden beri var (2026-11-29, bu değişikliğin dışında; düzeltilmedi):**
     `tests/property/test_strategy_ny_orb_fvg_props.py::test_random_walk_days_keep_every_property` derandomize değildir
     (koşu başına 12 rastgele örnek) ve `HEAD`'de düşüren girdileri vardır: `seed=63268`, `tf_seconds=300`,
     `fill_model=tv_ohlc`, `trail_mode="Percent step"`, `trail_pct=0.05`, `stop_method="FVG Buffer"` ile
@@ -1385,4 +1393,40 @@ incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 
     Görünen neden F2-69 ile aynı sınıftır: `tv_ohlc` dolum modelinde ilk stop, dolum barının `on_bar`'ından sonra
     kilitlenir ve yüzdelik iz süren stop onu o sırada girişin ötesine taşımış olabilir; `pessimistic` modelde özellik
     tutar. Yani büyük olasılıkla doğrulama fazla katıdır, ama motorun davranışı olup olmadığı incelenmedi. Strateji,
-    motor ve bu test `85ee363..HEAD` arasında değişmedi.
+    motor ve bu test `85ee363..HEAD` arasında değişmedi.~~ **Çözüldü** (`00caf25`, 2026-11-29; yalnızca test değişti).
+    **Kök neden doğrulamaydı, motor ya da port değil.** Test, motorun kaydettiği ilk stop'un
+    (`TradeRecord.initial_stop`) dolumun en az bir tick zarar tarafında olmasını istiyordu. `tv_ohlc`'de motor ilk
+    stop'u dolum barının `on_bar`'ından sonra kilitler (SPEC §6.2, ADR-0008 madde 5; `unit/test_engine_spec.py`
+    sabitler) ve betik o barda hem ilk stop'u kesinleştirir hem iz sürer (`ny_open_fvg_strategy.pine` 480–494 ve
+    501–514; port aynısını yapar). Dolum barı `trailActR × R` kârda kapanırsa iz o kapanışta adım atar ve dar bir izde
+    stop dolumun kâr tarafına geçer: örnekte dolum 5019,5, yeniden fiyatlanan stop 5016,5 (risk 3,0), dolum barının
+    kapanışı 5022,5 (tam 1R), izin adayı 5022,5 × 0,9995 = 5019,98875. Stop hiçbir adımda gevşemez; F2-69 ile aynı
+    sınıftır.
+    **Test artık** F2-69'daki gibi iki şeyi ayrı sınar: (a) dolumdaki yeniden fiyatlamanın kurduğu stop, iki dolum
+    modelinde de dolumun en az bir tick zarar tarafındadır (porttan, yeniden fiyatlayan çağrının hemen ardından
+    okunur); (b) motorun ilk stop'u ona eşittir. Tek istisna `tv_ohlc`'de dolum barının kapanışında atılan iz adımıdır
+    ve betiğin kendi kuralına bağlıdır: dolum barı, gerçek dolumdan ölçülen `trailActR × R` kârda kapanmış ve stop en
+    az `trailMinStepTicks` sıkılaşmış olmalıdır. `tv_ohlc`'de dolum barının içinde kapanan işlemde eski doğrulama
+    aynen durur (yürürlükteki stop sinyal barının parantezidir). Düşen girdi `@example` olarak her koşuda yeniden
+    oynatılır; ayrı bir test onu sayılarıyla sabitler (ilk stop `tv_ohlc`'de 5019,98875, `pessimistic`'te 5016,5).
+    **Kanıt:** boş Hypothesis veritabanıyla ardışık 300 koşuda düzeltilmiş test 300 kez geçti; eski dosya aynı döngüde
+    7 kez düştü (7'si de bu sınıf). Testin kendi parametre uzayından eşit olasılıkla çekilen 30.000 girdide (88.852
+    işlem) yeni doğrulama hiç düşmedi, eskisi 43 kez düştü (hepsi `tv_ohlc`, `"Percent step"` %0,05, 5 dk'lık bar); iz
+    55 işlemde dolum barında adım attı, 12'sinde stop yine dolumun en az bir tick zarar tarafındaydı. Belleğe
+    uygulanan mutasyonlarda (2.500'er girdi) yeni doğrulama aktivasyonsuz izi 456, yarım R'de başlayan izi 82, asgari
+    adımsız izi 5, yeniden fiyatlamayan `on_fill`'i 1.085 ve `tv_ohlc`'de ilk stop'u dolumda kilitleyen motoru 626
+    girdide yakaladı; eski doğrulama yalnızca ilk ikisini, 25 ve 12 girdide yakalıyordu.
+    **Öbür strateji özellik testleri:** aynı sınıf yoktur. Asian ve Mean Reversion'da stop yeniden fiyatlamadan
+    sonra, Silver Bullet'te emir verildikten sonra hiç hareket etmez; MTF testi motorun ilk stop'una yalnızca
+    `pessimistic`'te bakar (bulgu 77); Master F2-69'da düzeltilmişti. Beş dosyanın her biri boş veritabanıyla 60 kez
+    koşuldu, hiçbiri düşmedi. Kayıttaki ilk stop'un bu durumda R'yi şişirmesi bulgu 77'ye eklendi.
+99. **NY ORB'da dolumdaki 1 tick sınırının short tarafını hiçbir test korumuyor (2026-11-29, bulgu 98'in
+    doğrulamasından; önceden beri var, düzeltilmedi):** `strategies/ny_orb_fvg.py` `_finalize_bracket`'teki
+    `max(raw_stop, avg + mintick)` satırı `raw_stop` yapıldığında bütün paket yine geçer (atılabilir kopyada 7268
+    geçti). Long tarafını tek bir birim testi korur
+    (`test_fill_stop_is_forced_one_tick_below_a_fill_that_gapped_onto_the_fvg_stop`). Özellik testi iki tarafı da
+    zorlamaz: yürüyüşleri boşluksuzdur, slipaj 1 tick ve `sl_buf` hep 2'dir; 30.000 girdideki 79.324 yeniden
+    fiyatlamanın hiçbirinde sınır bağlayıcı olmadı (en küçük mesafe FVG seviyesinde 3 tick, ATR mesafesinde 1,5 tick).
+    Port doğrudur (Pine 503 ile aynı); eksik olan testtir. Giderme: short tarafı için bir birim testi ve/veya özellik
+    testinin üretecine boşluklu açılış ile `sl_buf` 0–4 (Master ve Asian testlerindeki gibi). Öbür portlar bu açıdan
+    ölçülmedi.
