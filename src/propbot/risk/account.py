@@ -81,18 +81,27 @@ def _amount(value: object) -> float:
     return float(value)
 
 
+def _members_once(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    # json keeps the last value of a repeated name without a word. The panel never repeats
+    # one, so a text that does is not the panel's.
+    members = dict(pairs)
+    if len(members) != len(pairs):
+        raise ValueError("snapshot repeats a member")
+    return members
+
+
 def parse_snapshot(text: str) -> ManualSnapshot:
     """Read the stored snapshot; ValueError for anything that is not the panel's format.
 
     Only ValueError: a record somebody edited by hand must read as unreadable, never take
     down the screen or the command that shows it. The format is strict (length, exactly
-    the five members, their types and ranges), so whatever is returned is safe to compute
-    and to display. A hand edit that keeps the format and changes a figure cannot be told
-    from a declaration: it is one.
+    the five members and each of them once, their types and ranges), so whatever is
+    returned is safe to compute and to display. A hand edit that keeps the format and
+    changes a figure cannot be told from a declaration: it is one.
     """
     if len(text) > _MAX_SNAPSHOT_CHARS:
         raise ValueError("snapshot is longer than the format allows")
-    data = json.loads(text)
+    data = json.loads(text, object_pairs_hook=_members_once)
     if not isinstance(data, dict) or set(data) != _SNAPSHOT_FIELDS:
         raise ValueError("unknown snapshot format")
     version = data["v"]
@@ -234,6 +243,7 @@ class DeclaredDailyLoss:
     loss: float  # day_start_balance - equity (negative when up on the day)
     remaining: float  # limit - loss
     used_fraction: float  # loss / limit, not clamped
+    remaining_fraction: float  # remaining / limit, not clamped
     upper_bound: bool
     """True for daily_loss_basis max_balance_equity_at_reset: the firm's floor then also
     depends on the equity at the reset, which was not entered. If that was above the
@@ -255,5 +265,6 @@ def declared_daily_loss(venue: VenueProfile, snapshot: ManualSnapshot) -> Declar
         loss=loss,
         remaining=limit - loss,
         used_fraction=loss / limit,
+        remaining_fraction=(limit - loss) / limit,
         upper_bound=venue.daily_loss_basis is DailyLossBasis.MAX_BALANCE_EQUITY_AT_RESET,
     )

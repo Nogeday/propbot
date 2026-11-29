@@ -35,7 +35,7 @@ from typing import Final
 import structlog
 
 from propbot.core.clock import Clock, ms_from_datetime, utc_from_ms
-from propbot.core.propday import prop_day, prop_day_start
+from propbot.core.propday import prop_day_start
 from propbot.notify.format import (
     ISTANBUL,
     NEW_YORK,
@@ -50,6 +50,7 @@ from propbot.risk.account import (
     AccountFigures,
     TargetProgress,
     account_figures,
+    current_prop_day,
     daily_loss_limit_amount,
     declared_daily_loss,
     target_progress,
@@ -197,7 +198,7 @@ _BAKIYE_USAGE: Final = (
 _UNREADABLE_ACCOUNT_NOTE: Final = (
     "Elle girilen bakiye kaydı okunamadı; varsayılan gösteriliyor — panelden yeniden gir."
 )
-# The last line of every /bakiye reply: no figure in it may read as a measurement.
+# The last line of every /bakiye reply that shows figures: none may read as a measurement.
 _NOT_MEASURED_NOTE: Final = (
     "Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; bakiyeyi panelden elle "
     "girersin (propbot dashboard)."
@@ -435,8 +436,7 @@ class Commands:
     # -- shared pieces -----------------------------------------------------------------------
 
     def _prop_day(self, now_ms: int) -> dt.date:
-        reset = self._deps.venue.daily_reset
-        return prop_day(utc_from_ms(now_ms), reset.zone, reset.time_of_day)
+        return current_prop_day(self._deps.venue, now_ms)
 
     def _day_bounds_ms(self, day: dt.date) -> tuple[int, int]:
         reset = self._deps.venue.daily_reset
@@ -765,7 +765,7 @@ class Commands:
             label, note = "kalan en çok", " · firma tabanı reset anındaki özsermayeye de bağlı"
         return (
             f"{title}, beyan: {label} {self._signed_money(declared.remaining)} / {limit} "
-            f"({_ratio_text(declared.remaining / declared.limit)}) · "
+            f"({_ratio_text(declared.remaining_fraction)}) · "
             f"kayıp {self._signed_money(declared.loss)}{note}"
         )
 

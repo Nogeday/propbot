@@ -245,6 +245,25 @@ def test_parse_snapshot_refuses_what_the_panel_did_not_write(text: str, reason: 
         parse_snapshot(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"v": 2, "v": 1, "balance": 104000.0, "equity": 103000.0, "day_start_balance": null,'
+        ' "entered_at_ms": 1}',
+        '{"v": 1, "balance": 1e999, "balance": 104000.0, "equity": 103000.0,'
+        ' "day_start_balance": null, "entered_at_ms": 1}',
+        '{"v": 1, "balance": 104000.0, "equity": 103000.0, "equity": 103000.0,'
+        ' "day_start_balance": null, "entered_at_ms": 1}',
+    ],
+    ids=["another version first", "an unusable amount first", "the same value twice"],
+)
+def test_parse_snapshot_refuses_a_member_that_is_written_twice(text: str) -> None:
+    # The decoder would keep the last value without a word and the five names would still be
+    # there: a version 2, or an amount nobody validated, would pass unseen.
+    with pytest.raises(ValueError, match=r"^snapshot repeats a member$"):
+        parse_snapshot(text)
+
+
 def test_the_document_the_refusals_start_from_is_itself_accepted() -> None:
     # Each refused text above differs from this one in a single field.
     assert parse_snapshot(stored()) == VALID_SNAPSHOT
@@ -555,17 +574,17 @@ def test_no_day_start_balance_gives_no_declared_loss() -> None:
 
 
 @pytest.mark.parametrize(
-    ("equity", "loss", "remaining", "used_fraction"),
+    ("equity", "loss", "remaining", "used_fraction", "remaining_fraction"),
     [
-        pytest.param(103_000.0, 1_500.0, 3_500.0, 0.3, id="a loss"),
-        pytest.param(105_250.0, -750.0, 5_750.0, -0.15, id="up on the day"),
-        pytest.param(104_500.0, 0.0, 5_000.0, 0.0, id="flat"),
-        pytest.param(99_500.0, 5_000.0, 0.0, 1.0, id="on the limit"),
-        pytest.param(98_000.0, 6_500.0, -1_500.0, 1.3, id="beyond the limit"),
+        pytest.param(103_000.0, 1_500.0, 3_500.0, 0.3, 0.7, id="a loss"),
+        pytest.param(105_250.0, -750.0, 5_750.0, -0.15, 1.15, id="up on the day"),
+        pytest.param(104_500.0, 0.0, 5_000.0, 0.0, 1.0, id="flat"),
+        pytest.param(99_500.0, 5_000.0, 0.0, 1.0, 0.0, id="on the limit"),
+        pytest.param(98_000.0, 6_500.0, -1_500.0, 1.3, -0.3, id="beyond the limit"),
     ],
 )
 def test_declared_loss_is_the_day_start_balance_minus_the_equity(
-    equity: float, loss: float, remaining: float, used_fraction: float
+    equity: float, loss: float, remaining: float, used_fraction: float, remaining_fraction: float
 ) -> None:
     # Daily loss limit 5 % of 100000.
     declared = declared_daily_loss(VENUE, snapshot(equity=equity, day_start=104_500.0))
@@ -575,6 +594,7 @@ def test_declared_loss_is_the_day_start_balance_minus_the_equity(
         loss=loss,
         remaining=remaining,
         used_fraction=used_fraction,
+        remaining_fraction=remaining_fraction,
         upper_bound=False,
     )
 
@@ -595,7 +615,12 @@ def test_the_remaining_buffer_is_an_upper_bound_when_the_reset_equity_counts(
     declared = declared_daily_loss(venue, snapshot(equity=50_500.0, day_start=52_000.0))
 
     assert declared == DeclaredDailyLoss(
-        limit=2_000.0, loss=1_500.0, remaining=500.0, used_fraction=0.75, upper_bound=upper_bound
+        limit=2_000.0,
+        loss=1_500.0,
+        remaining=500.0,
+        used_fraction=0.75,
+        remaining_fraction=0.25,
+        upper_bound=upper_bound,
     )
 
 

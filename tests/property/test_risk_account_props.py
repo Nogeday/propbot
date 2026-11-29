@@ -66,7 +66,10 @@ SHOWABLE_INSTANTS = st.integers(FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS)
 UNSHOWABLE_INSTANTS = st.integers(max_value=FIRST_SHOWABLE_MS - 1) | st.integers(
     min_value=LAST_SHOWABLE_MS + 1
 )
-WAITS_MS = st.integers(0, 3 * 24 * HOUR_MS)
+# How long after the entry the figures are read. Hypothesis draws most integers of a wide
+# range close to its lower end, where nothing has gone stale yet: the second range starts
+# near a whole day, so that both of two waits regularly lie past a reset.
+WAITS_MS = st.integers(0, 3 * 24 * HOUR_MS) | st.integers(20 * HOUR_MS, 3 * 24 * HOUR_MS)
 SNAPSHOTS = st.builds(
     ManualSnapshot,
     balance=POSITIVE,
@@ -207,9 +210,14 @@ def test_no_stored_text_breaks_the_figures(venue: VenueProfile, text: str, now_m
             stale=False,
             unreadable=False,
         )
+        # Whatever is taken as a declaration is an amount the panel's form could hold and an
+        # instant a clock can show; an amount above the bound must have been refused.
         day_start = snapshot.day_start_balance
-        assert day_start is None or (math.isfinite(day_start) and day_start > 0)
+        assert figures.balance <= LARGEST_AMOUNT
+        assert figures.equity <= LARGEST_AMOUNT
+        assert day_start is None or 0 < day_start <= LARGEST_AMOUNT
         assert type(snapshot.entered_at_ms) is int
+        assert FIRST_SHOWABLE_MS <= snapshot.entered_at_ms <= LAST_SHOWABLE_MS
 
 
 @given(venue=venues(), entered_at_ms=INSTANTS, waits=st.tuples(WAITS_MS, WAITS_MS).map(sorted))
@@ -287,6 +295,11 @@ def test_declared_loss_and_what_remains_add_up_to_the_limit(
     # Not clamped: a gain is a negative loss, a loss beyond the limit is more than all of it.
     assert (result.used_fraction < 0) == (equity > day_start)
     assert (result.used_fraction > 1) == (result.loss > result.limit)
+    # The share that is left is the rest of the share that is used.
+    assert math.isclose(
+        result.used_fraction + result.remaining_fraction, 1.0, rel_tol=0.0, abs_tol=1e-9
+    )
+    assert (result.remaining_fraction < 0) == (result.remaining < 0)
     assert result.upper_bound == (
         venue.daily_loss_basis is DailyLossBasis.MAX_BALANCE_EQUITY_AT_RESET
     )
