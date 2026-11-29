@@ -3,6 +3,12 @@
 The random walks are gapless (each bar opens at the previous close) and lie on the MES
 tick grid, over several New York days that include the 2026-03-08 DST switch. The costs
 are the Pine header's MES profile ($0.50 per side, 1 tick slippage).
+
+"The stop is at least one tick on the loss side of the fill" is a property of the stop the
+fill re-pricing sets (SPEC §3.1), not of every stop the engine records as the first one: in
+tv_ohlc the engine locks the first stop after the fill bar's whole `on_bar` (ADR-0008), and
+the script trails on the fill bar as well. `check_invariants` therefore reads the re-priced
+stop from the port and ties the engine's record to it.
 """
 
 import datetime as dt
@@ -13,7 +19,7 @@ from typing import Final
 from zoneinfo import ZoneInfo
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from propbot.backtest.engine import run_backtest
@@ -40,10 +46,15 @@ LAST_MINUTE: Final = 16 * 60 + 5
 
 @dataclass(eq=False)
 class Recorder:
-    """Delegates to the port and keeps every (bar, ctx, actions) of `on_bar`."""
+    """Delegates to the port; keeps every (bar, ctx, actions) of `on_bar` and every re-pricing."""
 
     inner: NyOrbFvg
     calls: list[tuple[Bar, StrategyContext, list[Action]]] = field(default_factory=list)
+    # Fill bar -> (fill price, the stop the fill re-pricing set): read right after the call
+    # that re-prices (on_fill in the pessimistic model, the fill bar's on_bar in tv_ohlc).
+    # The port never changes `in_initial_stop` afterwards; trailing moves `in_trail_stop`.
+    repriced: dict[int, tuple[float, float]] = field(default_factory=dict)
+    _priced: bool = field(default=False, init=False)
 
     @property
     def strategy_id(self) -> str:
@@ -53,13 +64,25 @@ class Recorder:
     def pyramiding(self) -> int:
         return self.inner.pyramiding
 
+    def _note_repricing(self, bar_index: int, fill_price: float | None) -> None:
+        stop = self.inner.in_initial_stop
+        if stop is None:
+            self._priced = False  # flat, or an entry that has not been re-priced yet
+        elif not self._priced:
+            self._priced = True
+            assert fill_price is not None
+            self.repriced[bar_index] = (fill_price, stop)
+
     def on_bar(self, bar: Bar, ctx: StrategyContext) -> Sequence[Action]:
         actions = list(self.inner.on_bar(bar, ctx))
         self.calls.append((bar, ctx, actions))
+        self._note_repricing(ctx.bar_index, ctx.position_avg_price)
         return actions
 
     def on_fill(self, fill: FillEvent, ctx: StrategyContext) -> Sequence[Action]:
-        return self.inner.on_fill(fill, ctx)
+        actions = self.inner.on_fill(fill, ctx)
+        self._note_repricing(fill.bar_index, fill.price)
+        return actions
 
 
 def random_walk(seed: int, tf_seconds: int) -> BarSeries:
@@ -97,6 +120,7 @@ def check_invariants(
     result: EngineResult,
     recorder: Recorder,
     flags: Sequence[bool],
+    fill_model: FillModel,
 ) -> int:
     """Assert the port's properties on one run; return the number of entry signals."""
     clock = LocalClock(params.tz)
@@ -104,8 +128,32 @@ def check_invariants(
 
     # A stop that first comes into force sits >= 1 tick on the loss side of the fill.
     for trade in result.trades:
-        loss_side = (trade.entry_price - trade.initial_stop) * trade.side.sign
-        assert loss_side >= TICK - 1e-9, trade
+        sign = trade.side.sign
+        if fill_model is FillModel.TV_OHLC and trade.exit_bar_index == trade.entry_bar_index:
+            # Out inside its fill bar, before that bar's close could re-price (Pine's
+            # timing): the signal bar's bracket was the stop in force. It is at least a tick
+            # beyond the signal close. The walks open gapless and fill a slippage tick on
+            # the other side of that close; the fixtures' gaps do not reach it either.
+            assert (trade.entry_price - trade.initial_stop) * sign >= TICK - 1e-9, trade
+            continue
+        # The stop of the fill re-pricing (SPEC §3.1), priced from the real fill.
+        fill_price, stop = recorder.repriced[trade.entry_bar_index]
+        assert fill_price == trade.entry_price, trade
+        assert (trade.entry_price - stop) * sign >= TICK - 1e-9, (trade, stop)
+        # The first stop the engine locked is that stop. One exception, and only toward the
+        # profit: in tv_ohlc the lock follows the fill bar's whole on_bar (ADR-0008), where
+        # the script trails too [Pine 489-493, 509-513]. Then the script's own rule held:
+        # the fill bar closed trailActR x R in profit, measured from the real fill, and the
+        # stop moved by at least the minimum step. A tight trail can carry it to the profit
+        # side of the fill that way (open finding 98); nothing may loosen it.
+        tightened = (trade.initial_stop - stop) * sign
+        if abs(tightened) > 1e-9:
+            assert fill_model is FillModel.TV_OHLC, (trade, stop)
+            assert params.use_trail, (trade, stop)
+            risk = max((trade.entry_price - stop) * sign, TICK)
+            profit = (series.bars[trade.entry_bar_index].close - trade.entry_price) * sign
+            assert profit >= params.trail_act_r * risk - 1e-9, (trade, stop)
+            assert tightened >= params.trail_min_step_ticks * TICK - 1e-9, (trade, stop)
 
     # At most one entry signal per New York calendar day (the script's `newDay`).
     signals: list[tuple[dt.date, Bar, StrategyContext, Entry, Exit]] = []
@@ -166,8 +214,27 @@ _params = st.builds(
     use_ifvg=st.booleans(),
 )
 
+# Open finding 98, as the random search found it: a 5-minute fill bar that closes exactly 1R
+# in profit, and a 0.05 % trail that steps at that close to the profit side of the fill.
+FILL_BAR_TRAIL_SEED: Final = 63268
+FILL_BAR_TRAIL: Final = NyOrbFvgParams(
+    break_confirm="Close",
+    risk_base="Initial Capital",
+    stop_method="FVG Buffer",
+    atr_len_init=1,
+    trail_mode="Percent step",
+    trail_pct=0.05,
+    risk_pct=0.5,
+    daily_dd_pct=0.5,
+    min_fvg_ticks=0,
+    use_ifvg=False,
+)
+
 
 @settings(deadline=None, max_examples=12)
+@example(
+    seed=FILL_BAR_TRAIL_SEED, tf_seconds=300, params=FILL_BAR_TRAIL, fill_model=FillModel.TV_OHLC
+)
 @given(
     seed=st.integers(0, 2**32 - 1),
     tf_seconds=st.sampled_from([60, 300]),
@@ -179,7 +246,30 @@ def test_random_walk_days_keep_every_property(
 ) -> None:
     series = random_walk(seed, tf_seconds)
     result, recorder, flags = run_port(series, params, fill_model)  # no EngineError
-    check_invariants(series, params, result, recorder, flags)
+    check_invariants(series, params, result, recorder, flags, fill_model)
+
+
+def test_a_trail_step_at_the_fill_bar_close_is_the_first_stop_only_in_tv_ohlc() -> None:
+    # The run the example above replays, with its numbers: the long fills at 5019.5 and
+    # both models re-price its stop to the FVG level 5016.5 (risk 3.0). The fill bar closes
+    # at 5022.5, exactly 1R up, so the 0.05 % trail steps there. tv_ohlc locks the first
+    # stop after that close and records the trailed stop, on the profit side of the fill;
+    # the pessimistic model locked 5016.5 at the fill instant.
+    series = random_walk(FILL_BAR_TRAIL_SEED, 300)
+    trailed = 5022.5 * (1 - 0.05 / 100)
+    assert trailed > 5019.5
+
+    tv, tv_recorder, _ = run_port(series, FILL_BAR_TRAIL, FillModel.TV_OHLC)
+    first = tv.trades[0]
+    assert (first.entry_price, series.bars[first.entry_bar_index].close) == (5019.5, 5022.5)
+    assert tv_recorder.repriced[first.entry_bar_index] == (5019.5, 5016.5)
+    assert first.initial_stop == trailed
+
+    pessimistic, recorder, _ = run_port(series, FILL_BAR_TRAIL, FillModel.PESSIMISTIC)
+    same = pessimistic.trades[0]
+    assert (same.entry_bar_index, same.entry_price) == (first.entry_bar_index, 5019.5)
+    assert recorder.repriced[same.entry_bar_index] == (5019.5, 5016.5)
+    assert same.initial_stop == 5016.5
 
 
 @settings(deadline=None, max_examples=6)
@@ -197,7 +287,7 @@ def test_synthetic_fixtures_run_clean_in_both_fill_models(name: str, fill_model:
     series = load_ohlcv(FIXTURES / name)
     params = NyOrbFvgParams()
     result, recorder, flags = run_port(series, params, fill_model)
-    signals = check_invariants(series, params, result, recorder, flags)
+    signals = check_invariants(series, params, result, recorder, flags, fill_model)
     # 5m: 20 entries in 20 sessions; 1m: 3 in 3 (at Pine defaults, both fill models).
     assert signals == {"synthetic_5m.csv": 20, "synthetic_1m.csv": 3}[name]
     assert len({trade.seq for trade in result.trades}) == signals
