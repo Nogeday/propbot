@@ -155,10 +155,11 @@ def test_snapshot_text_refuses_a_number_json_cannot_hold(value: float) -> None:
 
 _FORMAT = "unknown snapshot format"
 _NOT_A_NUMBER = "not a number"
-_NOT_AN_AMOUNT = "not a positive amount a float holds to the cent"
+_NOT_AN_AMOUNT = "not a positive amount of at most 10**12"
 _TOO_LONG = "snapshot is longer than the format allows"
-# 2**53 hundredths: above it a float cannot tell one cent from the next.
-LARGEST_AMOUNT = 90_071_992_547_409.92
+# The panel's form takes twelve digits and two decimals; a float keeps cents apart far beyond.
+LARGEST_AMOUNT = 1_000_000_000_000.0
+LARGEST_TYPED_AMOUNT = 999_999_999_999.99
 _NOT_AN_INSTANT = "entered_at_ms is not an integer"
 _NOT_SHOWABLE = "entered_at_ms is not an instant a clock can show"
 # Two days inside what datetime can hold: 0001-01-03T00:00:00Z and 9999-12-29T23:59:59.999Z.
@@ -296,8 +297,20 @@ def test_the_format_itself_stays_far_below_that_length() -> None:
 
 
 def test_the_largest_amount_a_snapshot_may_carry() -> None:
-    assert LARGEST_AMOUNT == 2**53 / 100
+    assert LARGEST_AMOUNT == 10**12
     assert parse_snapshot(stored(balance=LARGEST_AMOUNT)).balance == LARGEST_AMOUNT
+    assert parse_snapshot(stored(balance=10**12)).balance == LARGEST_AMOUNT
+
+
+def test_every_amount_the_panels_form_can_hold_is_accepted_to_the_cent() -> None:
+    # Twelve digits and two decimals is the most the form takes. Neighbouring cents are still
+    # different floats there; they only start to collide at 2**46 (about 7e13).
+    largest = parse_snapshot(stored(balance=LARGEST_TYPED_AMOUNT)).balance
+    one_cent_less = parse_snapshot(stored(balance=999_999_999_999.98)).balance
+
+    assert largest == LARGEST_TYPED_AMOUNT
+    assert one_cent_less != largest
+    assert float("70368744177664.06") == float("70368744177664.07")  # 2**46: cents collide
 
 
 @pytest.mark.parametrize("entered_at_ms", [FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS])
@@ -308,13 +321,22 @@ def test_the_first_and_the_last_instant_a_snapshot_may_carry(entered_at_ms: int)
 @pytest.mark.parametrize("entered_at_ms", [FIRST_SHOWABLE_MS, LAST_SHOWABLE_MS])
 @pytest.mark.parametrize("time", ["00:00", "23:59"])
 @pytest.mark.parametrize(
-    "zone", ["Pacific/Kiritimati", "Etc/GMT+12", "Europe/Prague", "America/New_York"]
+    "zone",
+    [
+        "Asia/Manila",
+        "America/Metlakatla",
+        "Pacific/Kiritimati",
+        "Etc/GMT+12",
+        "Europe/Prague",
+        "America/New_York",
+    ],
 )
 def test_an_accepted_instant_can_be_shown_in_the_farthest_zones(
     zone: str, time: str, entered_at_ms: int
 ) -> None:
-    # UTC+14 and UTC-12 are the two ends of the map. Whatever parse_snapshot lets through
-    # must survive the prop-day lookup and the Istanbul wall clock of the source label.
+    # Today's map ends at UTC+14 and UTC-12, but the local mean times of year 1 go further:
+    # Manila is 15:56 behind UTC there and Metlakatla 15:13 ahead. Whatever parse_snapshot
+    # lets through must survive the prop-day lookup and the Istanbul wall clock of the label.
     venue = VENUE.model_copy(update={"daily_reset": DailyReset(tz=zone, time=time)})
 
     figures = account_figures(venue, stored(entered_at_ms=entered_at_ms), NOW_MS)

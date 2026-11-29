@@ -52,9 +52,9 @@ RESETS = st.sampled_from(
 )
 # Any float an account of that size can show, not only whole cents.
 AMOUNTS = st.floats(min_value=0.01, max_value=10_000_000.0)
-# Everything the snapshot format accepts as an amount: positive, and at most 2**53
-# hundredths, the last value at which a float still tells one cent from the next.
-LARGEST_AMOUNT = 90_071_992_547_409.92
+# Everything the snapshot format accepts as an amount: positive, and at most 10**12 (the
+# panel's form takes twelve digits before the decimal point).
+LARGEST_AMOUNT = 1_000_000_000_000.0
 POSITIVE = st.floats(min_value=0, exclude_min=True, max_value=LARGEST_AMOUNT)
 # Instants a clock can hand out: 2000-01-01 .. 2100-01-01 UTC, epoch milliseconds.
 INSTANTS = st.integers(946_684_800_000, 4_102_444_800_000)

@@ -36,12 +36,14 @@ _SNAPSHOT_FIELDS: Final = frozenset(
 # stamp). A longer record is not the panel's, and refusing it before decoding keeps the
 # decoder's work and its nesting depth small whatever the thread's stack is.
 _MAX_SNAPSHOT_CHARS: Final = 256
-# Above 2**53 hundredths a float can no longer tell one cent from the next: nothing typed
-# into a form with two decimals lies there.
-_MAX_AMOUNT: Final = 2**53 / 100
+# The panel's form takes at most twelve digits before the decimal point, so nothing it
+# writes reaches this. Up to here a float also keeps every cent apart: two-decimal amounts
+# start to collide at 2**46 (about 7e13), where neighbouring floats lie 1/64 apart.
+_MAX_AMOUNT: Final = 10**12
 # A stored instant must stay this far inside what datetime can hold. Showing it means a
-# zone shift (at most 14 hours) and one prop day in either direction, and that arithmetic
-# overflows at the two ends of the range.
+# zone shift (always less than a day; the local mean times of year 1 reach almost 16
+# hours) and one prop day in either direction, and that arithmetic overflows at the two
+# ends of the range.
 _INSTANT_MARGIN: Final = dt.timedelta(days=2)
 _MIN_INSTANT_MS: Final = ms_from_datetime(dt.datetime.min.replace(tzinfo=dt.UTC) + _INSTANT_MARGIN)
 _MAX_INSTANT_MS: Final = ms_from_datetime(dt.datetime.max.replace(tzinfo=dt.UTC) - _INSTANT_MARGIN)
@@ -75,7 +77,7 @@ def _amount(value: object) -> float:
     # Compared before float(): an integer of hundreds of digits overflows the conversion.
     # NaN fails the comparison too.
     if not 0 < value <= _MAX_AMOUNT:
-        raise ValueError("not a positive amount a float holds to the cent")
+        raise ValueError("not a positive amount of at most 10**12")
     return float(value)
 
 
