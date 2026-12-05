@@ -960,7 +960,8 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
 - Bulgu 98 aynı gün ayrı bir işte çözüldü (`00caf25`; yalnızca test değişti). O commit'le paket 7268 testtir (bir
   yeni test; 7268 geçti, 0 atlandı) ve yukarıdaki "ara sıra düşer" notu geçerliliğini yitirdi.
 - Bulgu 99 2026-12-06'da çözüldü (`92a506a`, `8ea151d`; iki yeni birim testi, başka hiçbir dosya değişmedi). Paket
-  7270 testtir: 7270 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
+  7270 testtir: 7270 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz. Bu, tek tek
+  koşuların sonucudur: `557b6b4`'te eklenen bir özellik testi rastgele girdilerle ara sıra düşer (açık bulgu 101).
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1010,7 +1011,9 @@ ve çözüldü (`00caf25`); 90–92, 94, 96 ve 97 düşük öncelikli gözlemler
 beri var, düşük öncelik).
 
 Durum (2026-12-06): 99 çözüldü (`92a506a`); doğrulamasında çıkan ikiz boşluk aynı gün kapatıldı (`8ea151d`). 100 o işin
-kalanıdır (önceden beri var, düşük öncelik).
+kalanıdır ve aynı gün ölçüldü: öbür dört portta 18 sınır satırının 15'ini deterministik hiçbir test korumuyor (önceden
+beri var, düzeltilmedi). 101 ve 102 o ölçüm sırasında görüldü; ikisi de o işin dışındadır ve düzeltilmedi: 101
+`557b6b4`'ten kalan kararsız bir özellik testidir (paket kabaca sekiz koşuda bir kırmızı olur), 102 düşük önceliklidir.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1448,12 +1451,56 @@ kalanıdır (önceden beri var, düşük öncelik).
     (`test_short_signal_stop_is_forced_one_tick_above_the_close`: `sl_buf` 0 ve tam boşluğun tepesinde kapanan sinyal
     barı; 5000 → stop 5000,25, hedef 4999,5). Aynı dört mutasyonda yine yalnızca yeni test düşer. Bu ikinci test,
     istenen short dolum testinin bir adım ötesidir; bu yüzden ayrı commit'tedir. Kalan iki nokta bulgu 100'dedir.
-100. **1 tick sınırları öbür portlarda ölçülmedi; NY özellik testi sınırı bağlayıcı kılmıyor (2026-12-06, bulgu
-    99'un kalanı; önceden beri var, düşük öncelik):** (a) Aynı türden sınır satırları (`min`/`max(…, fiyat ∓ tick)`)
-    dört portta daha var, toplam 18 satır: Asian Sweep 4, Master 8 ve MTF 4 (sinyal ve dolum, long ve short), Mean
-    Reversion 2 (hedef sınırı, long ve short). Hangilerinin iki yönde de testle korunduğu ölçülmedi; NY'de dört
-    satırın ikisi (short tarafları) korunmuyordu. (b) NY özellik testinin üreteci dolumdaki sınırı iki yönde de
-    bağlayıcı kılmaz (boşluksuz yürüyüş, `sl_buf` hep 2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı
-    ölçüm yapılmadı; kaldırıldığında özellik testi o koşuda geçti. NY'nin dört satırını bugün dört birim testi
-    korur. Giderme: (a) atılabilir kopyada satır başına mutasyon ve kaçan her satıra bir birim testi; (b) üretece
-    boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki gibi).
+100. **Öbür dört portta 18 bir-tick sınır satırının 15'ini deterministik hiçbir test korumuyor; NY özellik testi
+    sınırı bağlayıcı kılmıyor (2026-12-06, bulgu 99'un kalanı; önceden beri var, düzeltilmedi):** (a) Aynı türden
+    sınır satırları (`min`/`max(…, fiyat ∓ tick)`) dört portta daha var, toplam 18 satır: Asian Sweep 4, Master 8 ve
+    MTF 4 (sinyal ve dolum, long ve short), Mean Reversion 2 (hedef sınırı, long ve short). NY'de dört satırın ikisi
+    (short tarafları) korunmuyordu (bulgu 99).
+    **Ölçüm (2026-12-06, kullanıcının isteğiyle; atılabilir kopyalarda, depodaki kaynak hiç değiştirilmedi):** her
+    satır dört biçimde bozuldu (sınır kaldırıldı, sıfır tick, iki tick, ters işaret; 72 mutasyon). Her mutasyonda
+    portun birim ve Pine izi testleri ile `tests/parity` bir kez, portun özellik testi boş Hypothesis veritabanıyla
+    20 kez koşuldu; değiştirilmemiş kodda aynı protokolde hiçbir test düşmedi. Bir birim testinin yakalamadığı 15
+    satırda, sınırı kaldırılmış hâlle özellik testi 100 koşuya tamamlandı ve bütün paket de koşuldu.
+    **Sonuç, sınır kaldırıldığında:** *Bir birim testi korur (3 satır):* Asian Sweep dolum short
+    (`test_a_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side`), MTF dolum long
+    (`test_the_initial_stop_is_pulled_one_tick_below_a_fill_at_the_structural_stop`) ve Mean Reversion hedef long
+    (`test_target_is_clamped_one_tick_above_the_fill`); dört bozma biçiminin dördü de yakalanır. *Yalnızca rastgele
+    özellik testi yakalar, o da şansa bağlı (5 satır; 100 koşuda):* Asian Sweep dolum long 7; Master S1 dolum long 9,
+    S1 dolum short 4, S2 dolum long 2, S2 dolum short 1. *Hiçbir test yakalamaz (10 satır; 100 koşuda 0):* sinyal
+    anındaki sınırların sekizi de (Asian Sweep long ve short; Master S1 ve S2, long ve short; MTF long ve short),
+    MTF dolum short ve Mean Reversion hedef short; bu onunda öbür üç bozma biçimi de yakalanmadı (20'şer koşuda). 15
+    satırın hepsi, sınırı kaldırılmış hâliyle bütün paketten de geçti (7270 geçti; koşu başına port başına en çok bir
+    satır, Master ile Asian Sweep ayrı koşularda). Üç koşu ilk denemede ilgisiz testlerden düştü (bulgu 101 ve 102)
+    ve yinelenince geçti.
+    Kalıp NY'dekiyle aynıdır: Asian Sweep, MTF ve Mean Reversion'da dolum (ya da hedef) sınırının tek yönüne bir
+    birim testi yazılmış, öbür yön ve sinyal anındaki sınırlar aynasız kalmıştır; Master'ın sekiz satırının hiçbirinde
+    birim testi yoktur. Ölçülen test korumasıdır; portların davranışı değiştirilmedi ve bu işte incelenmedi.
+    (b) NY özellik testinin üreteci dolumdaki sınırı iki yönde de bağlayıcı kılmaz (boşluksuz yürüyüş, `sl_buf` hep
+    2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı ölçüm yapılmadı; kaldırıldığında özellik testi o koşuda
+    geçti. NY'nin dört satırını bugün dört birim testi korur.
+    Giderme (yapılmadı): (a) korunmayan 15 satırın her birine, NY'deki gibi sayıları elle türetilmiş bir ayna birim
+    testi; (b) NY üretecine boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki gibi).
+101. **Kararsız özellik testi: beyan edilen günlük zararın payları (2026-12-06, bulgu 100'ün ölçümü sırasında
+    görüldü; o işin dışında, düzeltilmedi):**
+    `tests/property/test_risk_account_props.py::test_declared_loss_and_what_remains_add_up_to_the_limit` derandomize
+    değildir ve değiştirilmemiş kodda düşüren girdileri vardır: dosya boş Hypothesis veritabanıyla 120 kez koşuldu,
+    16'sında düştü (hepsi bu test, hepsi aynı doğrulama). Yani paket kabaca sekiz koşuda bir bu testten kırmızı
+    olur; Hypothesis düşen örneği yerel veritabanına (`.hypothesis/`) kaydedince de o makinede her koşuda yeniden
+    oynatır (bulgu 98'deki etki). Düşen doğrulama `557b6b4`'te eklendi: `used_fraction + remaining_fraction`'ın 1'e
+    **mutlak** 1e-9 içinde eşit olmasını ister. Paylar kırpılmaz (zarar limitin kaç katıysa pay odur) ve testin
+    kendi girdi uzayında limit 0,1'e iner (bakiye 1.000, günlük limit %0,01), tutarlar 10 milyona çıkar; pay 10^8'e
+    varır. Payın büyüklüğü 2^23'ü (≈ 8,4 milyon) geçince tek bir kayan nokta adımı 1,86e-9'dur ve toleransı tek
+    başına aşar. Belirlenimci yineleme: bakiye 1.000, günlük limit %0,01, gün başı 1.048.578, özsermaye 1 →
+    `used_fraction` = `10485770.0`, `remaining_fraction` = `-10485768.999999998`, toplam − 1 = 1,8626e-9 (tam bir
+    adım). Aynı girdide tutar eşitliği (`remaining + loss = limit`, tolerans 1e-6) tutar (fark 9,3e-11). Görünen
+    neden doğrulamanın büyüklükle ölçeklenmeyen mutlak toleransıdır, `risk/account.py`'deki hesap değil; hangi
+    düzeltmenin doğru olduğu (toleransı payın büyüklüğüne bağlamak, girdi uzayını daraltmak ya da payı başka türlü
+    hesaplamak) bu işte incelenmedi.
+102. **Aynı makinede eşzamanlı iki test koşusu birbirini düşürebilir (2026-12-06, bulgu 100'ün ölçümü sırasında
+    görüldü; düşük öncelik, düzeltilmedi):** `tests/unit/test_cli_signals.py`'deki `serve` testleri makine genelindeki
+    bot kilidini (`single_bot_instance`; ağ ad alanı genelinde soyut Unix soketi) sabit test kimliği `7000000001` ile
+    gerçekten alır. Aynı makinede o anda başka bir `pytest` süreci kilidi tutuyorsa `serve` 1 döner ve test düşer.
+    Paket 11 kopyada aynı anda koşulduğunda iki koşuda toplam üç test bu yüzden düştü; kilit başka bir süreçte
+    bilerek tutulduğunda dosyadaki 39 testin 9'u düşer, bırakılınca hepsi geçer. Ürün davranışı doğrudur (kilit tam
+    bunun içindir); sorun testlerin makine genelindeki tek bir adı paylaşmasıdır. Aynı makinede birden çok oturum
+    paketi aynı anda koşarsa nadiren görülür (kilit her testte kısa süre tutulur).
