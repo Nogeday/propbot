@@ -640,6 +640,18 @@ def test_signal_stop_is_forced_one_tick_below_the_close() -> None:
     ]
 
 
+def test_short_signal_stop_is_forced_one_tick_above_the_close() -> None:
+    # slBuf 0 and a signal close exactly at the gap top: 5000 -> max(5000, 5000.25)
+    touch_at_top = (4995.0, 5000.0, 4995.0, 5000.0)
+    fill_bar = (5000.0, 5000.0, 4999.75, 4999.75)
+    _, recorder = run_ny(day([*SHORT_SETUP, touch_at_top, fill_bar]), params(sl_buf=0))
+    # dist 0.25: qty 500 / 1.25 = 400, est TP 5000 - 0.5
+    assert recorder.actions[8] == [
+        Entry("Short", Side.SHORT, 400.0, comment="Short"),
+        Exit("Exit S", from_entry="Short", stop=5000.25, limit=4999.5),
+    ]
+
+
 def test_fill_stop_is_forced_one_tick_below_a_fill_that_gapped_onto_the_fvg_stop() -> None:
     gap_fill_bar = (5002.5, 5003.5, 5002.5, 5003.0)
     result, recorder = run_ny(day([*LONG_SETUP, TOUCH, gap_fill_bar]))
