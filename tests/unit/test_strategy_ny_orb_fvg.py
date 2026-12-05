@@ -652,6 +652,18 @@ def test_fill_stop_is_forced_one_tick_below_a_fill_that_gapped_onto_the_fvg_stop
     assert (trade.exit_price, trade.reason) == (5003.0, ExitReason.TARGET)
 
 
+def test_short_fill_stop_is_forced_one_tick_above_a_fill_that_gapped_onto_the_fvg_stop() -> None:
+    gap_fill_bar = (5000.5, 5000.5, 4999.5, 5000.0)
+    result, recorder = run_ny(day([*SHORT_SETUP, SHORT_TOUCH, gap_fill_bar]))
+    # fill 5000.5: stop max(5000.5, 5000.75) = 5000.75, TP 5000.5 - 2 x 0.25 = 5000
+    ((fill, fill_exits),) = recorder.fill_actions
+    assert fill.price == 5000.5
+    assert fill_exits == [Exit("Exit S", from_entry="Short", stop=5000.75, limit=5000.0)]
+    (trade,) = result.trades
+    assert trade.initial_stop == 5000.75
+    assert (trade.exit_price, trade.reason) == (5000.0, ExitReason.TARGET)
+
+
 def test_tv_ohlc_fill_bar_is_protected_by_the_signal_bracket_until_its_close() -> None:
     # Pine's own timing: the gapped open sits on the signal-time stop 5002.5, which is in
     # force until the fill bar closes, so the trade is stopped at the open.
