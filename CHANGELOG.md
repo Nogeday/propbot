@@ -959,6 +959,8 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   bulgu 98).
 - Bulgu 98 aynı gün ayrı bir işte çözüldü (`00caf25`; yalnızca test değişti). O commit'le paket 7268 testtir (bir
   yeni test; 7268 geçti, 0 atlandı) ve yukarıdaki "ara sıra düşer" notu geçerliliğini yitirdi.
+- Bulgu 99 2026-12-06'da çözüldü (`92a506a`, `8ea151d`; iki yeni birim testi, başka hiçbir dosya değişmedi). Paket
+  7270 testtir: 7270 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1006,6 +1008,9 @@ Durum (2026-11-29): 89–98 `/bakiye` çalışmasından, 2026-11-13 arayüz iste
 incelemeden. 89 ve 95 kullanıcı kararı bekliyor; 93 çözüldü (`a32534f`); 98 önceden beri var olan bir test sorunuydu
 ve çözüldü (`00caf25`); 90–92, 94, 96 ve 97 düşük öncelikli gözlemler. 99 bulgu 98'in doğrulamasında eklendi (önceden
 beri var, düşük öncelik).
+
+Durum (2026-12-06): 99 çözüldü (`92a506a`); doğrulamasında çıkan ikiz boşluk aynı gün kapatıldı (`8ea151d`). 100 o işin
+kalanıdır (önceden beri var, düşük öncelik).
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1420,7 +1425,7 @@ beri var, düşük öncelik).
     sonra, Silver Bullet'te emir verildikten sonra hiç hareket etmez; MTF testi motorun ilk stop'una yalnızca
     `pessimistic`'te bakar (bulgu 77); Master F2-69'da düzeltilmişti. Beş dosyanın her biri boş veritabanıyla 60 kez
     koşuldu, hiçbiri düşmedi. Kayıttaki ilk stop'un bu durumda R'yi şişirmesi bulgu 77'ye eklendi.
-99. **NY ORB'da dolumdaki 1 tick sınırının short tarafını hiçbir test korumuyor (2026-11-29, bulgu 98'in
+99. ~~**NY ORB'da dolumdaki 1 tick sınırının short tarafını hiçbir test korumuyor (2026-11-29, bulgu 98'in
     doğrulamasından; önceden beri var, düzeltilmedi):** `strategies/ny_orb_fvg.py` `_finalize_bracket`'teki
     `max(raw_stop, avg + mintick)` satırı `raw_stop` yapıldığında bütün paket yine geçer (atılabilir kopyada 7268
     geçti). Long tarafını tek bir birim testi korur
@@ -1429,4 +1434,26 @@ beri var, düşük öncelik).
     fiyatlamanın hiçbirinde sınır bağlayıcı olmadı (en küçük mesafe FVG seviyesinde 3 tick, ATR mesafesinde 1,5 tick).
     Port doğrudur (Pine 503 ile aynı); eksik olan testtir. Giderme: short tarafı için bir birim testi ve/veya özellik
     testinin üretecine boşluklu açılış ile `sl_buf` 0–4 (Master ve Asian testlerindeki gibi). Öbür portlar bu açıdan
-    ölçülmedi.
+    ölçülmedi.~~ **Çözüldü** (`92a506a`, 2026-12-06; yalnızca test eklendi, port değişmedi). Long testinin aynası
+    yazıldı (`test_short_fill_stop_is_forced_one_tick_above_a_fill_that_gapped_onto_the_fvg_stop`): short dolum
+    boşlukla tam FVG stop'unun üstüne açılır (dolum 5000,5 = stop 5000,5); yeniden fiyatlanan stop dolumun bir tick
+    üstünde (5000,75), hedef de `rr` × o bir tick kadar aşağıda (5000,0) olmalıdır.
+    **Kanıt (atılabilir kopyada; depodaki kaynak hiç değiştirilmedi):** sınır kaldırıldığında (`raw_stop`), sıfır
+    tick'e indirildiğinde (`max(raw_stop, avg)`), işareti ters çevrildiğinde (`avg - mintick`) ve iki tick'e
+    çıkarıldığında üç NY test dosyasında yalnızca yeni test düşer (dördünde de 1 düştü, 122 geçti).
+    **Doğrulamada çıkan ikiz boşluk, aynı gün kapatıldı (`8ea151d`):** sinyal anındaki sınırın (`_enter`,
+    `est_stop = max(est_stop, close + mintick)`) short tarafını da hiçbir test korumuyordu; satır silindiğinde bütün
+    paket geçiyordu (atılabilir kopyada 7269 geçti). Long tarafını
+    `test_signal_stop_is_forced_one_tick_below_the_close` korur; aynası eklendi
+    (`test_short_signal_stop_is_forced_one_tick_above_the_close`: `sl_buf` 0 ve tam boşluğun tepesinde kapanan sinyal
+    barı; 5000 → stop 5000,25, hedef 4999,5). Aynı dört mutasyonda yine yalnızca yeni test düşer. Bu ikinci test,
+    istenen short dolum testinin bir adım ötesidir; bu yüzden ayrı commit'tedir. Kalan iki nokta bulgu 100'dedir.
+100. **1 tick sınırları öbür portlarda ölçülmedi; NY özellik testi sınırı bağlayıcı kılmıyor (2026-12-06, bulgu
+    99'un kalanı; önceden beri var, düşük öncelik):** (a) Aynı türden sınır satırları (`min`/`max(…, fiyat ∓ tick)`)
+    dört portta daha var, toplam 18 satır: Asian Sweep 4, Master 8 ve MTF 4 (sinyal ve dolum, long ve short), Mean
+    Reversion 2 (hedef sınırı, long ve short). Hangilerinin iki yönde de testle korunduğu ölçülmedi; NY'de dört
+    satırın ikisi (short tarafları) korunmuyordu. (b) NY özellik testinin üreteci dolumdaki sınırı iki yönde de
+    bağlayıcı kılmaz (boşluksuz yürüyüş, `sl_buf` hep 2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı
+    ölçüm yapılmadı; kaldırıldığında özellik testi o koşuda geçti. NY'nin dört satırını bugün dört birim testi
+    korur. Giderme: (a) atılabilir kopyada satır başına mutasyon ve kaçan her satıra bir birim testi; (b) üretece
+    boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki gibi).
