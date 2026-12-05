@@ -1408,8 +1408,11 @@ beri var, düzeltilmedi). 101 ve 102 o ölçüm sırasında görüldü; ikisi de
     sabitler) ve betik o barda hem ilk stop'u kesinleştirir hem iz sürer (`ny_open_fvg_strategy.pine` 480–494 ve
     501–514; port aynısını yapar). Dolum barı `trailActR × R` kârda kapanırsa iz o kapanışta adım atar ve dar bir izde
     stop dolumun kâr tarafına geçer: örnekte dolum 5019,5, yeniden fiyatlanan stop 5016,5 (risk 3,0), dolum barının
-    kapanışı 5022,5 (tam 1R), izin adayı 5022,5 × 0,9995 = 5019,98875. Stop hiçbir adımda gevşemez; F2-69 ile aynı
-    sınıftır.
+    kapanışı 5022,5 (tam 1R), izin adayı 5022,5 × 0,9995 = 5019,98875. İz yalnızca kâr yönünde adım atar; yeniden
+    fiyatlanan stop yürürlüğe girdikten sonra stop hiçbir adımda gevşemez (ADR-0008 madde 2). Sinyal barının
+    parantezinden yeniden fiyatlanan stop'a geçiş bu kuralın dışındadır: boşluklu bir dolumda yeniden fiyatlanan stop
+    sinyal parantezinden uzakta olabilir (testin yürüyüşleri boşluksuzdur). F2-69 ile aynı sınıftır. (Bu cümle
+    2026-12-06'da netleştirildi; önceki hâli koşulsuz "stop hiçbir adımda gevşemez" diyordu.)
     **Test artık** F2-69'daki gibi iki şeyi ayrı sınar: (a) dolumdaki yeniden fiyatlamanın kurduğu stop, iki dolum
     modelinde de dolumun en az bir tick zarar tarafındadır (porttan, yeniden fiyatlayan çağrının hemen ardından
     okunur); (b) motorun ilk stop'u ona eşittir. Tek istisna `tv_ohlc`'de dolum barının kapanışında atılan iz adımıdır
@@ -1479,7 +1482,13 @@ beri var, düzeltilmedi). 101 ve 102 o ölçüm sırasında görüldü; ikisi de
     2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı ölçüm yapılmadı; kaldırıldığında özellik testi o koşuda
     geçti. NY'nin dört satırını bugün dört birim testi korur.
     Giderme (yapılmadı): (a) korunmayan 15 satırın her birine, NY'deki gibi sayıları elle türetilmiş bir ayna birim
-    testi; (b) NY üretecine boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki gibi).
+    testi; (b) NY üretecine boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki gibi). (b) tek başına
+    yetmez: üreteç boşluklu açılınca özellik testinin `tv_ohlc`'de dolum barının içinde kapanan işlemler için
+    istediği "ilk stop dolumun en az bir tick zarar tarafında" koşulu düşer, çünkü o barda yürürlükteki stop sinyal
+    barının parantezidir ve boşluklu dolum onun üstüne ya da ötesine açılabilir
+    (`test_tv_ohlc_fill_bar_is_protected_by_the_signal_bracket_until_its_close` böyle bir işlemi sabitler: dolum
+    5002,5 = stop 5002,5). O koşul sinyal barının parantezine göre yeniden yazılmalıdır (üst oturumun incelemesinden;
+    orada 3.000 boşluklu koşunun 32'sinde düştü).
 101. **Kararsız özellik testi: beyan edilen günlük zararın payları (2026-12-06, bulgu 100'ün ölçümü sırasında
     görüldü; o işin dışında, düzeltilmedi):**
     `tests/property/test_risk_account_props.py::test_declared_loss_and_what_remains_add_up_to_the_limit` derandomize
