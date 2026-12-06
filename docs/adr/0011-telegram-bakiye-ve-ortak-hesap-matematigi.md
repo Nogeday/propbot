@@ -1,8 +1,9 @@
 # ADR-0011 — Telegram `/bakiye`: beyan edilen hesap rakamları ve tek kopya hesap matematiği
 
-Durum: uygulandı; kullanıcı onayı bekliyor · 2026-11-28 · İstek: Oğuz (2026-11-13: Telegram modülü ve yerel panel
-isteği; "önce kısa bir plan çıkar ve onayımı beklemeden doğrudan uygula") · İlgili: SPEC §5.4, §6.8, §8.1; değişmez
-kurallar 1, 6, 7, 10; ADR-0005, ADR-0009
+Durum: onaylandı · 2026-11-28 · Karar: Oğuz (2026-12-06: mevcut uygulama onaylandı; yapılmayan maddeler için aşağıda
+"Kullanıcı kararları") · İstek: Oğuz (2026-11-13: Telegram modülü ve yerel panel isteği; "önce kısa bir plan çıkar ve
+onayımı beklemeden doğrudan uygula") · İlgili: SPEC §5.4, §6.8, §7.6, §8.1; değişmez kurallar 1, 6, 7, 10; ADR-0005,
+ADR-0009
 
 ## Bağlam
 
@@ -84,10 +85,22 @@ aktardığı için Telegram komutu panelden içe aktaramaz.
 
 | İstek | Durum | Neden / ne açar |
 |---|---|---|
-| `/kapat` ve "Acil Kapat (Flatten)": tüm pozisyonları kapat | yazılmadı | Emir gönderen koddur; `CLAUDE.md`: "Faz 3'e geç" denmeden yazılmaz. Bugün `/kill <PIN>` ve paneldeki "Acil Kapat (KILL)" yalnızca yeni giriş sinyallerini keser (ADR-0009 madde 8); SPEC §11, pozisyon kapatmayı Faz 3'te `/kill`'e bağlar |
-| İşlem açılış / kapanış mesajı, R ve $ sonuçla | yazılmadı | Dolum bilgisi ister; bot Faz 3 köprüsüne kadar dolum bilmez (ADR-0005). Bugün `[SİNYAL]` mesajı risk tutarını ve hedefin R katını taşır |
-| Kayba dayalı devre kesici uyarıları | yazılmadı | Gerçekleşen kayıp ister (Faz 3 risk motoru, SPEC §8.1). Bugünkü otomatik fren (günlük risk bütçesi) ve fail-closed durumlar `[SİNYAL — ATLA]` / `[ALARM]` ile bildirilir |
-| `TELEGRAM_CHAT_ID` adı | değişmedi | Depodaki ad baştan beri `TELEGRAM_ALLOWED_CHAT_ID` (SPEC §5.4, `.env.example`). İkinci ad kabul etmek sır okuma kodunda bir karar ister |
+| `/kapat` ve "Acil Kapat (Flatten)": tüm pozisyonları kapat | yazılmadı; Faz 3'e ertelendi | Emir gönderen koddur; `CLAUDE.md`: "Faz 3'e geç" denmeden yazılmaz. Bugün `/kill <PIN>` ve paneldeki "Acil Kapat (KILL)" yalnızca yeni giriş sinyallerini keser (ADR-0009 madde 8); SPEC §11, pozisyon kapatmayı Faz 3'te `/kill`'e bağlar |
+| İşlem açılış / kapanış mesajı, R ve $ sonuçla | yazılmadı; Faz 3'e ertelendi | Dolum bilgisi ister; bot Faz 3 köprüsüne kadar dolum bilmez (ADR-0005). Bugün `[SİNYAL]` mesajı risk tutarını ve hedefin R katını taşır |
+| Kayba dayalı devre kesici uyarıları | yazılmadı; Faz 3'e ertelendi | Gerçekleşen kayıp ister (Faz 3 risk motoru, SPEC §8.1). Bugünkü otomatik fren (günlük risk bütçesi) ve fail-closed durumlar `[SİNYAL — ATLA]` / `[ALARM]` ile bildirilir |
+| `TELEGRAM_CHAT_ID` adı | değişmedi | Depodaki ad baştan beri `TELEGRAM_ALLOWED_CHAT_ID` (SPEC §5.4, `.env.example`). Karar (2026-12-06): ad olduğu gibi kalır, ikinci ad kabul edilmez |
 | `src/propbot/ui/` | değişmedi | Panel `src/propbot/dashboard/` altında teslim edildi ve onaylandı (ADR-0009 madde 9) |
 | Panelden doğrudan "Telegram Test Mesajı" | değişmedi | Panel bot token'ını kullanmaz; "Telegram Durum/Test Özeti Gönder" giden kutusuna yazar ve çalışan `serve` gönderir (ADR-0009 madde 7) |
-| Ölçülmüş bakiye, faz bilgisi, işlem günü sayacı | yok | Köprü olmadan ölçülemez; panel beyan edilen bakiyeyi gösterir. Hangi fazda olunduğu ve asgari işlem günü ilerlemesi gösterilmez (karar gerekir) |
+| Ölçülmüş bakiye, faz bilgisi, işlem günü sayacı | yok; Faz 3'e ertelendi | Köprü olmadan ölçülemez; panel beyan edilen bakiyeyi gösterir. Hangi fazda olunduğu ve asgari işlem günü ilerlemesi gösterilmez. Karar (2026-12-06): ölçülmüş faz ve işlem günü ilerlemesi Faz 3 işidir |
+
+## Kullanıcı kararları (2026-12-06)
+
+1. **Mevcut uygulama onaylandı:** yukarıdaki kararlar 1–5, yani beyan edilen rakamları kaynağının etiketiyle
+   raporlayan salt-okunur `/bakiye` ve tek kopya hesap matematiği (`src/propbot/risk/account.py`).
+2. **Emir ve dolum gerektiren maddeler Faz 3'e ertelendi:** `/kapat` ve "Acil Kapat (Flatten)", R ve $ sonuçlu
+   işlem açılış/kapanış bildirimleri, kayba dayalı devre kesici uyarıları, ölçülmüş faz ve işlem günü ilerlemesi
+   (SPEC §7.6). Bu bir kapsam kararıdır, faz geçişi değildir: `CLAUDE.md` gereği "Faz 3'e geç" denmeden emir
+   gönderen hiçbir kod yazılmaz.
+3. **Olduğu gibi kalanlar:** `TELEGRAM_ALLOWED_CHAT_ID` değişken adı (ikinci ad okunmaz), `src/propbot/dashboard/`
+   dizin yapısı ve giden kutusu üzerinden "Telegram Durum/Test Özeti Gönder" (panel bot token'ını kullanmaz;
+   ADR-0009 madde 7).

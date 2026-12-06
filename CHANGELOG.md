@@ -891,7 +891,8 @@ uygula") `main`'deki kodla madde madde karşılaştırıldı: altı okuyucu, bir
 büyük kısmı Faz 1 ve Faz 2'de zaten teslim edilmişti (SPEC §5.4, §6.8; ADR-0009). Eksik olup hakkında kayıtlı karar
 bulunmayan tek somut parça `/bakiye` ve kalan FTMO tamponlarının Telegram'da raporlanmasıydı; o yapıldı. Emir
 gerektiren ve dolum bilgisi isteyen maddeler yazılmadı (ADR-0011 "Yapılmayanlar"; açık bulgu 89). Karar kaydı:
-`docs/adr/0011-telegram-bakiye-ve-ortak-hesap-matematigi.md`. **Kullanıcı onayı bekliyor.**
+`docs/adr/0011-telegram-bakiye-ve-ortak-hesap-matematigi.md`. **Kullanıcı 2026-12-06'da onayladı** (aşağıda
+"Kullanıcı kararları — ADR-0011, açık bulgu 89 ve 95").
 
 Commit'ler: `e7d763d` vekil doğrulayıcısı · `b43227a` hesap modülü · `c30405f` bozuk kayıt · `1d76145` `/bakiye` ·
 inceleme sonrası: `2874c4c` vekil doğrulayıcısı (host bitleri) · `a32534f` katı kayıt biçimi · `8b0e71b` tutar sınırı
@@ -1011,6 +1012,29 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   sayımların hiçbiri o doğrulamaya dayanmaz; ama `557b6b4`'ten `a37b896`'e kadar paket yaklaşık sekiz koşuda bir
   kırmızı oluyordu, yani "7267 geçti" her koşu için doğru değildi.
 
+## Kullanıcı kararları — ADR-0011, açık bulgu 89 ve 95 (2026-12-06)
+
+Kullanıcı üç noktayı karara bağladı. Kod mantığı değişmedi; değişenler bir ayar dosyası ve belgelerdir.
+
+1. **ADR-0011 onaylandı.** Beyan edilen rakamları kaynağının etiketiyle raporlayan salt-okunur `/bakiye` ve tek
+   kopya hesap matematiği (`src/propbot/risk/account.py`) uygulandığı hâliyle onaylandı; ADR'nin durumu "onaylandı".
+2. **Açık bulgu 89 karara bağlandı.** Emir ve dolum gerektiren maddeler Faz 3'e ertelendi: `/kapat` ve "Acil Kapat
+   (Flatten)", R ve $ sonuçlu işlem açılış/kapanış bildirimleri, kayba dayalı devre kesici uyarıları, ölçülmüş faz
+   ve işlem günü ilerlemesi (SPEC §7.6, ADR-0011 "Kullanıcı kararları"). Bu bir kapsam kararıdır, faz geçişi
+   değildir: "Faz 3'e geç" denmeden emir gönderen kod yazılmaz. Olduğu gibi kalanlar: `TELEGRAM_ALLOWED_CHAT_ID`
+   değişken adı, `src/propbot/dashboard/` dizin yapısı ve giden kutusu üzerinden "Telegram Durum/Test Özeti Gönder".
+3. **Açık bulgu 95 çözüldü (`ac39418`).** `.python-version` `3.12.16` olarak sabitlendi. Bu, venv'in zaten
+   kullandığı yorumlayıcıdır: `uv python find` aynı yorumlayıcıyı çözer, `uv lock --check` geçer ve `uv sync
+   --frozen` hiçbir şeyi değiştirmez; `requires-python` (`>=3.12,<3.13`) ve `uv.lock` aynı kaldı. Sonucu: sistemde
+   tam 3.12.16 yoksa uv kendi kopyasını kullanıcının ev dizinine kurar; runbook'taki ve `deploy/propbot.service`
+   yorumundaki `ProtectHome` notu buna göre düzeltildi (birimin hiçbir yönergesi değişmedi). `CLAUDE.md` teknoloji
+   satırı sabitlemeyi anar.
+
+### Testler
+- Kararlar işlendikten sonra (2026-12-06, CPython 3.12.16, tek koşu): `ruff check .` ve `ruff format --check .` temiz
+  (195 dosya), `mypy --strict src` temiz (78 kaynak dosya), `pytest` 7303 geçti, 0 atlandı. Yeni test yok; sayı
+  önceki notlardan bu yana öbür işlerin eklediği testlerle artmıştır.
+
 ## Açık bulgular
 
 Durum (2026-11-16): 1, 3–11, 24, 31, 32, 33, 45, 46, 47, 51 ve 53 kapandı; 2, 15, 16 ve 23 kısmen. 12–23 ve 25–30 açık
@@ -1043,6 +1067,9 @@ dokunan noktaları giderildi (`491ee79`, `9c6143f`). 103 o incelemeden kalan dü
 
 Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`), ardından 100 (b) (`b2424ce`); 100 böylece kapandı. 103 de
 çözüldü (`4255f9f` ve aynı işin belge commit'i). 98–103'ün hepsi kapalıdır.
+
+Durum (2026-12-06, kullanıcı kararları): ADR-0011 onaylandı. 89 karara bağlandı: emir ve dolum gerektiren maddeler
+Faz 3'e ertelendi, öbürleri olduğu gibi kalır. 95 çözüldü (`ac39418`).
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1386,13 +1413,17 @@ Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`), ardından 100 (b) (`b242
     (çıkış kodu 1); stderr kapalıyken hata satırı stdout'a gider; `2>/dev/full` sessizce 1 döner. Bütün komutlar
     için geçerlidir, hiçbir durumda rapor yazılmaz. Etkileşimli kullanımda ve systemd altında görülmez; düzeltilmedi.
 
-89. **2026-11-13 arayüz isteğinin yapılmayan maddeleri (2026-11-28, karar gerekir):** (a) `/kapat` ve panelde "Acil
+89. ~~**2026-11-13 arayüz isteğinin yapılmayan maddeleri (2026-11-28, karar gerekir):** (a) `/kapat` ve panelde "Acil
     Kapat (Flatten)": emir gönderen koddur, "Faz 3'e geç" denmeden yazılmaz; bugün `/kill` ve "Acil Kapat (KILL)" yalnızca
     yeni girişleri keser. (b) İşlem açılış/kapanış mesajı (R ve $ sonuç) ve kayba dayalı devre kesici uyarıları: dolum
     ve gerçekleşen kayıp ister (Faz 3). (c) `TELEGRAM_CHAT_ID` adı: depo `TELEGRAM_ALLOWED_CHAT_ID` kullanır, ikinci ad
     okunmaz ve yanlış ad için ipucu verilmez. (d) `src/propbot/ui/` yerine `dashboard/`; doğrudan "Telegram Test Mesajı"
     yerine giden kutusuyla "Telegram Durum/Test Özeti Gönder". (e) Panelde hangi fazda olunduğu ve asgari işlem günü
-    (4) ilerlemesi gösterilmiyor. Ayrıntı ve nedenler: ADR-0011.
+    (4) ilerlemesi gösterilmiyor. Ayrıntı ve nedenler: ADR-0011.~~ **Karara bağlandı** (2026-12-06, kullanıcı kararı).
+    (a), (b) ve (e) Faz 3'e ertelendi (SPEC §7.6); "Faz 3'e geç" denmeden yazılmaz. (c) ve (d) olduğu gibi kalır:
+    değişken adı `TELEGRAM_ALLOWED_CHAT_ID`'dir, ikinci ad okunmaz ve yanlış ad için ipucu eklenmedi (karar: kod
+    mantığı değişmez); panel `src/propbot/dashboard/` altındadır ve Telegram'a giden kutusu üzerinden "Telegram
+    Durum/Test Özeti Gönder" ile yazar.
 90. **Panel `--host` başka loopback adreslerini de kabul ediyor (2026-11-28, okuyarak; çalıştırılmadı):** `127.0.0.2`
     gibi bir adres `is_loopback_host` denetimini geçer, ama `Host` izin listesi yalnızca `127.0.0.1`, `localhost` ve
     `[::1]` içerir; o adreste açılan panel her isteğe 421 verir. Güvenli yöndedir (hiçbir şey açılmaz); SPEC §6.8
@@ -1411,9 +1442,11 @@ Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`), ardından 100 (b) (`b242
     `signals/processor.py` `current_prop_day(config, now_ms)`, `risk/account.py` `current_prop_day(venue, now_ms)` ve
     `notify/commands.py` `Commands._prop_day`; `/bakiye` tek yanıtta son ikisini birlikte kullanıyordu. Komut
     modülündeki artık `risk/account`'takine devreder (`557b6b4`); kalan iki kopya `processor` ve `account`'tır.
-95. **CPython yama sürümü sabit değil (2026-11-28, karar gerekir):** `.python-version` `3.12` der; uv o anda en yeni
+95. ~~**CPython yama sürümü sabit değil (2026-11-28, karar gerekir):** `.python-version` `3.12` der; uv o anda en yeni
     3.12 yamasını kurar. `e7d763d`'deki iki test bu yüzden bir makinede geçip öbüründe düşüyordu. Yama sürümünü
-    sabitlemek (ör. `3.12.16`) ya da testleri birden çok yamada koşmak bir karardır.
+    sabitlemek (ör. `3.12.16`) ya da testleri birden çok yamada koşmak bir karardır.~~ **Çözüldü** (`ac39418`,
+    2026-12-06, kullanıcı kararı): `.python-version` `3.12.16`. Testleri birden çok yamada koşma seçeneği seçilmedi;
+    yama yükseltmesi bundan sonra bilinçli bir değişikliktir (dosyayı değiştir, paketi koş).
 96. **Testlerde genel ağ engeli yok (2026-11-28):** her Telegram testi sahte isteği (`FakeRequest`) kendisi takar;
     takmayı unutan yeni bir test gerçek istemciye düşer. Bağımlılık eklemeden, loopback dışı bağlantıyı reddeden bir
     `conftest.py` fixture'ı bunu kapatır; yapılmadı (istenmedi).

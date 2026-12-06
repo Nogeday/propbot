@@ -1,7 +1,8 @@
 # PropBot — Teknik Spesifikasyon
 
 Sürüm 0.4 · 2026-11-19 (Faz 2 uygulandığı hâliyle; 2026-11-19 kullanıcı kararları işlendi; 2026-11-28: `/bakiye`,
-ADR-0011) · Sahibi: Oğuz
+ADR-0011; 2026-12-06: ADR-0011 onaylandı, arayüz isteğinin emir ve dolum gerektiren maddeleri Faz 3'e ertelendi, §7.6)
+· Sahibi: Oğuz
 `CLAUDE.md`'nin ayrıntısıdır. Sayı içeren her prop kuralı **VERIFY** etiketlidir: kullanılmadan önce firmanın
 resmi sayfasından doğrulanır ve venue profilindeki `rules_verified_at` güncellenir.
 
@@ -536,7 +537,7 @@ id {signal_id} · bar {NY saati} NY / {TR saati} TR
   taşıyan her yanıt "Bu değerler ölçüm değildir …" cümlesiyle biter. Tek işlem, yazma yok; her yaşta yanıtlanır;
   BEKLEMEDE kopyada reddedilir. Negatif oran `−%10` biçiminde yazılır; sıfıra yuvarlanan değer işaret taşımaz. Ölçülmüş
   bakiye, pozisyon kapatma ve dolum mesajları Faz 3 işidir (pozisyon kapatma §11'de `/kill`'e bağlıdır; ayrı bir
-  `/kapat` komutu karar bekliyor: CHANGELOG açık bulgu 89).
+  `/kapat` komutu 2026-12-06 kullanıcı kararıyla Faz 3'e ertelendi: §7.6, ADR-0011 "Kullanıcı kararları").
 - Telegram hatası motoru asla bloklamaz (giden kutusu + üstel geri çekilme, en çok 30 sn).
 
 ### 5.5 Heartbeat ve alarm süresi
@@ -851,6 +852,17 @@ Her 10 sn: broker pozisyonları ↔ beklenen durum. Uyuşmazlık → yeni giriş
 ### 7.5 Kabul
 Demo hesapta ≥ 8 hafta ve ≥ 60 işlem; son 4 haftada operasyonel olay 0 (kaçan/çift/korumasız emir);
 canlı sonuçlar backtest'in %95 güven aralığında.
+
+### 7.6 Faz 3'e ertelenen arayüz maddeleri (2026-12-06 kullanıcı kararı)
+2026-11-13 arayüz isteğinin emir ya da dolum bilgisi gerektiren maddeleri Faz 3 kapsamına alındı (ADR-0011
+"Kullanıcı kararları"; CHANGELOG bulgu 89). Bugün hiçbiri yoktur ve "Faz 3'e geç" denmeden yazılmaz; Faz 3 planı
+bunları ele alır ve kabul ölçütlerini o plan belirler:
+- Telegram `/kapat` ve panelde "Acil Kapat (Flatten)": açık pozisyonları kapatır (bugün `/kill` ve "Acil Kapat
+  (KILL)" yalnızca yeni girişleri keser).
+- İşlem açılış ve kapanış bildirimleri, R ve $ sonuçla (dolum bilgisi ister).
+- Kayba dayalı devre kesici uyarıları (gerçekleşen kayıp ister; §8.1).
+- Ölçülmüş hesap durumu: hangi fazda olunduğu ve asgari işlem günü ilerlemesi (bugün panel ve `/bakiye` yalnızca
+  beyan edilen rakamları gösterir).
 
 ## 8. Risk motoru ve venue profilleri
 
