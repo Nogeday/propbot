@@ -52,6 +52,7 @@ from propbot.store.db import (
     Store,
 )
 from support import alerts, tg
+from support.botlock import own_bot_id
 from support.paths import CONFIG_FIXTURES, FIXTURES
 
 TV_IP = "52.89.214.238"
@@ -687,8 +688,10 @@ def test_one_database_runs_one_service(tmp_path: Path) -> None:
 
 # --- one service per Telegram bot on this machine (user decision 53) -------------------------
 
-# A made-up bot id, unlikely to belong to anything that runs on the machine of the tests.
-LOCK_BOT_ID = "7999000111"
+# Made-up bot ids, unlikely to belong to anything that runs on the machine of the tests, and
+# this test process's own: another test run on the same machine locks other names.
+LOCK_BOT_ID = own_bot_id(7999)
+OTHER_BOT_ID = own_bot_id(7998)
 HOLD_THE_BOT = (
     "import sys, time\n"
     "from propbot.signals.service import single_bot_instance\n"
@@ -711,7 +714,7 @@ def test_one_bot_runs_one_service_on_this_machine() -> None:
             raise AssertionError("a second instance got the bot")
         assert LOCK_BOT_ID not in str(caught.value)
         # Another bot is another lock: a trial copy with a bot of its own may run.
-        with single_bot_instance("7999000112"):
+        with single_bot_instance(OTHER_BOT_ID):
             pass
 
     # Released with the first instance: nothing is left behind to clean up.

@@ -18,6 +18,7 @@ from propbot.logging_setup import reset_logging
 from propbot.signals.report import CSV_HEADER
 from propbot.signals.service import ServiceError, single_bot_instance, single_instance
 from propbot.store.db import NewSignal, Outcome, Store
+from support.botlock import own_bot_id
 from support.paths import CONFIG_DIR, CONFIG_FIXTURES, FIXTURES
 
 VALID_DIR = CONFIG_FIXTURES / "valid"
@@ -424,11 +425,14 @@ def test_serve_reports_malformed_secrets_without_echoing_them(
 # `run_service` is replaced, so nothing is served; everything `serve` does before it runs for
 # real: settings, the log redactor with its secret list, the exception hooks.
 
-BOT_TOKEN = "7000000001:AAF-fake_bot_key_0123456789abcdefghi"
+# The public part of BOT_TOKEN: what the machine-wide bot lock is named after. `serve` takes
+# that lock for real, so the id is this test process's own: with a fixed one, two test runs on
+# the same machine refuse each other's `serve`.
+BOT_ID = own_bot_id(7000)
+BOT_TOKEN = f"{BOT_ID}:AAF-fake_bot_key_0123456789abcdefghi"
 WEBHOOK_TOKEN = "wh_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ_abc"
 PIN = "975310"
 THREE_SECRETS = (BOT_TOKEN, WEBHOOK_TOKEN, PIN)
-BOT_ID = "7000000001"  # the public part of BOT_TOKEN: what the machine-wide bot lock is named after
 SERVE_ENVIRONMENT = {
     "TELEGRAM_BOT_TOKEN": BOT_TOKEN,
     "TELEGRAM_ALLOWED_CHAT_ID": "4242",
