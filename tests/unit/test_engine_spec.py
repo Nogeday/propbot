@@ -541,6 +541,40 @@ def test_spec_tv_stop_moved_beyond_the_entry_at_the_fill_bar_close_is_the_initia
     assert (trade.exit_price, trade.initial_stop, trade.risk_amount) == (100.5, 101.0, 5.0)
 
 
+def test_spec_tv_trade_closed_inside_its_fill_bar_keeps_the_stop_at_the_fill() -> None:
+    # ADR-0008 item 5, the trade that is gone before the first strategy call after its fill:
+    # the bracket's target fills inside the fill bar, so that bar's on_bar finds nothing to
+    # re-price and the initial stop is the one at the fill.
+    strategy = ScriptedStrategy({0: bracket("L", Side.LONG, 1, stop=98.0, target=101.0)})
+    rows = [FLAT, (100.0, 101.5, 99.5, 101.0), FLAT]
+    trade = only(run(rows, strategy, make_config(fill_model=TV)))
+    assert (trade.exit_bar_index, trade.reason, trade.exit_price) == (1, ExitReason.TARGET, 101.0)
+    assert (trade.initial_stop, trade.risk_amount) == (98.0, 10.0)
+
+
+@pytest.mark.parametrize(
+    "at_the_close",
+    [
+        [CloseAll("flat")],
+        [Exit("x-L", "L", stop=97.0), CloseAll("flat")],
+        [Exit("x-L", "L", stop=97.0), Close("L", "flat")],
+    ],
+    ids=["close all", "re-priced, then close all", "re-priced, then close"],
+)
+def test_spec_tv_trade_closed_by_its_fill_bars_own_call_keeps_the_stop_at_the_fill(
+    at_the_close: list[Action],
+) -> None:
+    # ADR-0008 item 5, the trade that the first strategy call after its fill closes itself:
+    # in tv_ohlc that call is the fill bar's on_bar. No stop is in force after it, so the
+    # initial stop is the one at the fill, the bracket sent with the entry (98). A stop the
+    # same call sent along (97) never came into force and is not the record.
+    strategy = ScriptedStrategy({0: bracket("L", Side.LONG, 1, stop=98.0), 1: at_the_close})
+    trade = only(run([FLAT, QUIET, FLAT], strategy, make_config(fill_model=TV)))
+    assert (trade.entry_bar_index, trade.exit_bar_index) == (1, 1)
+    assert (trade.reason, trade.comment, trade.exit_price) == (ExitReason.CLOSE, "flat", 100.0)
+    assert (trade.initial_stop, trade.risk_amount) == (98.0, 10.0)
+
+
 @BOTH
 def test_spec_reversal_entry_is_an_error(model: FillModel) -> None:
     strategy = ScriptedStrategy(
