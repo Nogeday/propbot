@@ -962,6 +962,9 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
 - Bulgu 99 2026-12-06'da çözüldü (`92a506a`, `8ea151d`; iki yeni birim testi, başka hiçbir dosya değişmedi). Paket
   7270 testtir: 7270 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz. Bu, tek tek
   koşuların sonucudur: `557b6b4`'te eklenen bir özellik testi rastgele girdilerle ara sıra düşer (açık bulgu 101).
+- Bulgu 100 (a) aynı gün kapatıldı (`d31e05c`, `a517991`, `b848e6b`, `f9ea474`; dört portta 15 yeni birim testi, 16
+  test durumu; yalnızca test dosyaları değişti). Paket 7286 testtir: 7286 geçti, 0 atlandı (tek koşu; açık bulgu 101
+  sürüyor); `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1011,8 +1014,9 @@ ve çözüldü (`00caf25`); 90–92, 94, 96 ve 97 düşük öncelikli gözlemler
 beri var, düşük öncelik).
 
 Durum (2026-12-06): 99 çözüldü (`92a506a`); doğrulamasında çıkan ikiz boşluk aynı gün kapatıldı (`8ea151d`). 100 o işin
-kalanıdır ve aynı gün ölçüldü: öbür dört portta 18 sınır satırının 15'ini deterministik hiçbir test korumuyor (önceden
-beri var, düzeltilmedi). 101 ve 102 o ölçüm sırasında görüldü; ikisi de o işin dışındadır ve düzeltilmedi: 101
+kalanıdır ve aynı gün ölçüldü: öbür dört portta 18 sınır satırının 15'ini deterministik hiçbir test korumuyordu (önceden
+beri var). (a) kısmı aynı gün kapatıldı: 15 satırın her birine birim testi yazıldı (`d31e05c`, `a517991`, `b848e6b`,
+`f9ea474`); (b) açık. 101 ve 102 o ölçüm sırasında görüldü; ikisi de o işin dışındadır ve düzeltilmedi: 101
 `557b6b4`'ten kalan kararsız bir özellik testidir (paket kabaca sekiz koşuda bir kırmızı olur), 102 düşük önceliklidir.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
@@ -1454,38 +1458,46 @@ beri var, düzeltilmedi). 101 ve 102 o ölçüm sırasında görüldü; ikisi de
     (`test_short_signal_stop_is_forced_one_tick_above_the_close`: `sl_buf` 0 ve tam boşluğun tepesinde kapanan sinyal
     barı; 5000 → stop 5000,25, hedef 4999,5). Aynı dört mutasyonda yine yalnızca yeni test düşer. Bu ikinci test,
     istenen short dolum testinin bir adım ötesidir; bu yüzden ayrı commit'tedir. Kalan iki nokta bulgu 100'dedir.
-100. **Öbür dört portta 18 bir-tick sınır satırının 15'ini deterministik hiçbir test korumuyor; NY özellik testi
-    sınırı bağlayıcı kılmıyor (2026-12-06, bulgu 99'un kalanı; önceden beri var, düzeltilmedi):** (a) Aynı türden
-    sınır satırları (`min`/`max(…, fiyat ∓ tick)`) dört portta daha var, toplam 18 satır: Asian Sweep 4, Master 8 ve
-    MTF 4 (sinyal ve dolum, long ve short), Mean Reversion 2 (hedef sınırı, long ve short). NY'de dört satırın ikisi
-    (short tarafları) korunmuyordu (bulgu 99).
+100. **Öbür dört portta 18 bir-tick sınır satırının 15'ini deterministik hiçbir test korumuyordu; NY özellik testi
+    sınırı bağlayıcı kılmıyor — kısmen: (a) çözüldü, (b) açık (2026-12-06, bulgu 99'un kalanı; önceden beri var):**
+    (a) Aynı türden sınır satırları (`min`/`max(…, fiyat ∓ tick)`) dört portta daha var, toplam 18 satır: Asian
+    Sweep 4, Master 8 ve MTF 4 (sinyal ve dolum, long ve short), Mean Reversion 2 (hedef sınırı, long ve short).
+    NY'de dört satırın ikisi (short tarafları) korunmuyordu (bulgu 99).
     **Ölçüm (2026-12-06, kullanıcının isteğiyle; atılabilir kopyalarda, depodaki kaynak hiç değiştirilmedi):** her
     satır dört biçimde bozuldu (sınır kaldırıldı, sıfır tick, iki tick, ters işaret; 72 mutasyon). Her mutasyonda
     portun birim ve Pine izi testleri ile `tests/parity` bir kez, portun özellik testi boş Hypothesis veritabanıyla
     20 kez koşuldu; değiştirilmemiş kodda aynı protokolde hiçbir test düşmedi. Bir birim testinin yakalamadığı 15
     satırda, sınırı kaldırılmış hâlle özellik testi 100 koşuya tamamlandı ve bütün paket de koşuldu.
-    **Sonuç, sınır kaldırıldığında:** *Bir birim testi korur (3 satır):* Asian Sweep dolum short
-    (`test_a_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side`), MTF dolum long
+    **Sonuç (testler eklenmeden önce), sınır kaldırıldığında:** *Bir birim testi koruyordu (3 satır):* Asian Sweep
+    dolum short (`test_a_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side`), MTF dolum long
     (`test_the_initial_stop_is_pulled_one_tick_below_a_fill_at_the_structural_stop`) ve Mean Reversion hedef long
-    (`test_target_is_clamped_one_tick_above_the_fill`); dört bozma biçiminin dördü de yakalanır. *Yalnızca rastgele
-    özellik testi yakalar, o da şansa bağlı (5 satır; 100 koşuda):* Asian Sweep dolum long 7; Master S1 dolum long 9,
-    S1 dolum short 4, S2 dolum long 2, S2 dolum short 1. *Hiçbir test yakalamaz (10 satır; 100 koşuda 0):* sinyal
-    anındaki sınırların sekizi de (Asian Sweep long ve short; Master S1 ve S2, long ve short; MTF long ve short),
-    MTF dolum short ve Mean Reversion hedef short; bu onunda öbür üç bozma biçimi de yakalanmadı (20'şer koşuda). 15
-    satırın hepsi, sınırı kaldırılmış hâliyle bütün paketten de geçti (7270 geçti; koşu başına port başına en çok bir
-    satır, Master ile Asian Sweep ayrı koşularda). Üç koşu ilk denemede ilgisiz testlerden düştü (bulgu 101 ve 102)
-    ve yinelenince geçti.
-    Kalıp NY'dekiyle aynıdır: Asian Sweep, MTF ve Mean Reversion'da dolum (ya da hedef) sınırının tek yönüne bir
-    birim testi yazılmış, öbür yön ve sinyal anındaki sınırlar aynasız kalmıştır; Master'ın sekiz satırının hiçbirinde
-    birim testi yoktur. Ölçülen test korumasıdır; portların davranışı değiştirilmedi ve bu işte incelenmedi.
+    (`test_target_is_clamped_one_tick_above_the_fill`); dört bozma biçiminin dördü de yakalanıyordu. *Yalnızca
+    rastgele özellik testi yakalıyordu, o da şansa bağlı (5 satır; 100 koşuda):* Asian Sweep dolum long 7; Master
+    S1 dolum long 9, S1 dolum short 4, S2 dolum long 2, S2 dolum short 1. *Hiçbir test yakalamıyordu (10 satır; 100
+    koşuda 0):* sinyal anındaki sınırların sekizi de (Asian Sweep long ve short; Master S1 ve S2, long ve short; MTF
+    long ve short), MTF dolum short ve Mean Reversion hedef short; bu onunda öbür üç bozma biçimi de yakalanmadı
+    (20'şer koşuda). 15 satırın hepsi, sınırı kaldırılmış hâliyle bütün paketten de geçti (7270 geçti; koşu başına
+    port başına en çok bir satır, Master ile Asian Sweep ayrı koşularda). Üç koşu ilk denemede ilgisiz testlerden
+    düştü (bulgu 101 ve 102) ve yinelenince geçti.
+    Kalıp NY'dekiyle aynıydı: Asian Sweep, MTF ve Mean Reversion'da dolum (ya da hedef) sınırının tek yönüne bir
+    birim testi yazılmış, öbür yön ve sinyal anındaki sınırlar aynasız kalmıştı; Master'ın sekiz satırının hiçbirinde
+    birim testi yoktu. Ölçülen test korumasıdır; portların davranışı değiştirilmedi ve bu işte incelenmedi.
     (b) NY özellik testinin üreteci dolumdaki sınırı iki yönde de bağlayıcı kılmaz (boşluksuz yürüyüş, `sl_buf` hep
     2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı ölçüm yapılmadı; kaldırıldığında özellik testi o koşuda
     geçti. NY'nin dört satırını bugün dört birim testi korur.
-    Giderme (yapılmadı): (a) korunmayan 15 satırın her birine, NY'deki gibi sayıları elle türetilmiş bir ayna birim
-    testi; (b) NY üretecine boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki gibi). (b) tek başına
-    yetmez: üreteç boşluklu açılınca özellik testinin `tv_ohlc`'de dolum barının içinde kapanan işlemler için
-    istediği "ilk stop dolumun en az bir tick zarar tarafında" koşulu düşer, çünkü o barda yürürlükteki stop sinyal
-    barının parantezidir ve boşluklu dolum onun üstüne ya da ötesine açılabilir
+    **(a) çözüldü (2026-12-06, kullanıcının isteğiyle; `d31e05c` Mean Reversion, `a517991` MTF, `b848e6b` Asian
+    Sweep, `f9ea474` Master; yalnızca test eklendi, portlar değişmedi):** korunmayan 15 satırın her birine, NY'deki
+    gibi sayıları elle türetilmiş bir birim testi yazıldı (15 test, 16 test durumu). Dolum ve hedef sınırlarında dolum
+    yapısal stop'un (Mean Reversion'da bazın) tam üstüne ya da bir tick ötesine boşlukla açılır; sinyal sınırlarında
+    `sl_buf` 0'dır ve dokunuş barı tam boşluğun kenarında kapanır. MTF'nin iki sinyal sınırı tick ızgarasındaki
+    veride hiç bağlayıcı olamaz: tetik `close > open` ister, bu yüzden barın kendi dibi, dolayısıyla swing dibi,
+    kapanışın en az bir tick altındadır (short'ta aynası). O iki test bu yüzden bilerek yarım tick'lik barlarla
+    yazıldı; ızgaradaki veride o iki satırın kaldırılması davranışı değiştirmez. Atılabilir kopyada 72 mutasyonun
+    72'si artık bir birim testince yakalanıyor ve her yeni test yalnızca kendi satırının dört mutasyonunda düşüyor.
+    **(b) açık, giderme (yapılmadı):** NY üretecine boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki
+    gibi). Bu tek başına yetmez: üreteç boşluklu açılınca özellik testinin `tv_ohlc`'de dolum barının içinde
+    kapanan işlemler için istediği "ilk stop dolumun en az bir tick zarar tarafında" koşulu düşer, çünkü o barda
+    yürürlükteki stop sinyal barının parantezidir ve boşluklu dolum onun üstüne ya da ötesine açılabilir
     (`test_tv_ohlc_fill_bar_is_protected_by_the_signal_bracket_until_its_close` böyle bir işlemi sabitler: dolum
     5002,5 = stop 5002,5). O koşul sinyal barının parantezine göre yeniden yazılmalıdır (üst oturumun incelemesinden;
     orada 3.000 boşluklu koşunun 32'sinde düştü).
