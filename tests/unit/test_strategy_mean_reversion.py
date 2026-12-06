@@ -685,6 +685,22 @@ def test_target_is_clamped_one_tick_above_the_fill() -> None:
     assert trade.reason is ExitReason.CLOSE  # the last bar ends the session
 
 
+def test_short_target_is_clamped_one_tick_below_the_fill() -> None:
+    """Gap down: the fill at 99.75 is below the basis (100.05), so the target is 99.5."""
+    long_rows = main_rows(fill_bar=(100.25, 100.5, 100.0, 100.25))
+    long_rows[-1] = (100.25, 100.5, 100.0, 100.25)
+    rows = mirrored(long_rows)
+    result, rec = run_mr(rows)
+    stop = 99.75 + 2.0 * atr14_at(rows, CONFIRM)
+    ((fill, fill_actions),) = rec.fill_actions
+    assert fill.price == 99.75
+    assert fill_actions == [Exit("Exit S", "Short", stop=stop, limit=99.5)]
+    assert basis_at(rows, FILL) > 99.5
+    assert rec.bar_actions[FILL] == [Exit("Exit S", "Short", stop=stop, limit=99.5)]
+    trade = only(result)
+    assert trade.reason is ExitReason.CLOSE  # the last bar ends the session
+
+
 def test_tv_model_exits_at_the_fill_when_the_estimated_target_is_gapped() -> None:
     """Pine: the signal bar's bracket (target 99.95) works in the fill bar; a fill at 100.25
     is past it, so TradingView closes the trade at the fill bar's open (mirrored here)."""
