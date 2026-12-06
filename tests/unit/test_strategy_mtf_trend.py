@@ -588,6 +588,54 @@ def test_a_gap_above_the_structural_stop_keeps_it() -> None:
     assert result.trades[0].initial_stop == 5000.0
 
 
+def test_the_initial_stop_is_pulled_one_tick_above_a_short_fill_at_the_structural_stop() -> None:
+    # The mirror: bar 6 opens exactly at the structural stop 5000: init = max(5000, 5000 + 0.25)
+    rows = mirror([*A_ROWS[:6], (5000, 5003, 5000, 5002), *A_ROWS[7:]])
+    result, rec = run_mtf(rows, FillModel.PESSIMISTIC)
+
+    (fill, at_fill), *_ = rec.fill_actions
+    assert fill.price == 5000.0
+    # risk 0.25 -> TP1 = 5000 - 1.5 * 0.25 = 4999.625
+    assert at_fill == [
+        Exit("TP1", "Short", stop=5000.25, limit=4999.625, qty_percent=50.0, comment="TP1"),
+        Exit("Init", "Short", stop=5000.25, qty_percent=50.0, comment="Init stop"),
+    ]
+    assert result.trades[0].initial_stop == 5000.25
+
+
+# The signal-time clamp `min(swingLow - buf, close - mintick)` cannot bind on the tick grid:
+# a trigger needs close > open, so the bar's own low, and with it the swing low, is at least
+# one tick below the close (mirrored for shorts). Only bars finer than the instrument's tick
+# reach it; the two tests below step half a tick.
+
+
+def test_a_long_signal_stop_is_one_tick_below_the_close_on_bars_finer_than_the_tick() -> None:
+    # swingLen 1, no buffer: bar 5 opens at its low 5006.625, half a tick below its close.
+    # stopLvl = min(5006.625 - 0, 5006.75 - 0.25) = 5006.5; stopDist = 0.25
+    # qty = floor(100 / (0.25 * 5)) = 80 (even -> scaled); estTP1 = 5006.75 + 1.5 * 0.25
+    rows = [*A_ROWS[:5], (5006.625, 5007, 5006.625, 5006.75), *A_ROWS[6:]]
+    _, rec = run_mtf(rows, swing_len=1, swing_buf_tick=0)
+
+    assert rec.bar_actions[5] == [
+        Entry("Long", Side.LONG, 80.0, comment="Long"),
+        Exit("TP1", "Long", stop=5006.5, limit=5007.125, qty_percent=50.0, comment="TP1"),
+        Exit("Init", "Long", stop=5006.5, qty_percent=50.0, comment="Init stop"),
+    ]
+
+
+def test_a_short_signal_stop_is_one_tick_above_the_close_on_bars_finer_than_the_tick() -> None:
+    # The mirror: bar 5 opens at its high 4993.375, half a tick above its close 4993.25.
+    # stopLvl = max(4993.375 + 0, 4993.25 + 0.25) = 4993.5; estTP1 = 4993.25 - 1.5 * 0.25
+    rows = mirror([*A_ROWS[:5], (5006.625, 5007, 5006.625, 5006.75), *A_ROWS[6:]])
+    _, rec = run_mtf(rows, swing_len=1, swing_buf_tick=0)
+
+    assert rec.bar_actions[5] == [
+        Entry("Short", Side.SHORT, 80.0, comment="Short"),
+        Exit("TP1", "Short", stop=4993.5, limit=4992.875, qty_percent=50.0, comment="TP1"),
+        Exit("Init", "Short", stop=4993.5, qty_percent=50.0, comment="Init stop"),
+    ]
+
+
 # -- HTF trend, value area, volume, arming ----------------------------------------------------
 
 
