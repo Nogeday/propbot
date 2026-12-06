@@ -1,8 +1,10 @@
 """Properties of the NY ORB + FVG port over random-walk days and the committed fixtures.
 
-The random walks are gapless (each bar opens at the previous close) and lie on the MES
-tick grid, over several New York days that include the 2026-03-08 DST switch. The costs
-are the Pine header's MES profile ($0.50 per side, 1 tick slippage).
+The random walks lie on the MES tick grid, over several New York days that include the
+2026-03-08 DST switch. A third of them are gapless (each bar opens at the previous close);
+the others open up to 2 or 8 ticks away from it, so that a fill can land on the stop of the
+signal bar's bracket or beyond it. The costs are the Pine header's MES profile ($0.50 per
+side, 1 tick slippage).
 
 "The stop is at least one tick on the loss side of the fill" is a property of the stop the
 fill re-pricing sets (SPEC §3.1), not of every stop the engine records as the first one: in
@@ -89,9 +91,15 @@ class Recorder:
         return actions
 
 
-def random_walk(seed: int, tf_seconds: int) -> BarSeries:
-    """Gapless days from 09:20 to 16:05 New York; the walk also runs across the nights."""
+def random_walk(seed: int, tf_seconds: int, gap_ticks: int = 0) -> BarSeries:
+    """Days from 09:20 to 16:05 New York; the walk also runs across the nights.
+
+    Gapless unless `gap_ticks` is given: then every bar opens up to that many ticks away from
+    the previous close (twice as many on 5-minute bars, like the bodies). The gaps come from
+    a stream of their own, so a seed keeps its bodies and wicks whatever the gaps.
+    """
     rng = random.Random(seed)
+    gaps = random.Random(f"gaps-{seed}")
     step_ms = tf_seconds * 1000
     scale = 1 if tf_seconds == 60 else 2
     close = 5000.0
@@ -101,6 +109,8 @@ def random_walk(seed: int, tf_seconds: int) -> BarSeries:
         first_ms = int(start.timestamp()) * 1000 + FIRST_MINUTE * 60_000
         for i in range((LAST_MINUTE - FIRST_MINUTE) * 60 // tf_seconds):
             open_ = close
+            if gap_ticks:
+                open_ += gaps.randint(-gap_ticks * scale, gap_ticks * scale) * TICK
             close = open_ + rng.randint(-8 * scale, 8 * scale) * TICK
             high = max(open_, close) + rng.randint(0, 5 * scale) * TICK
             low = min(open_, close) - rng.randint(0, 5 * scale) * TICK
@@ -130,6 +140,24 @@ def check_invariants(
     clock = LocalClock(params.tz)
     sess_end = params.sess_end_hour * 60 + params.sess_end_min
 
+    # Every entry signal comes with its bracket, priced from the signal bar's close (the
+    # estimate of the fill). The stop of that bracket sits >= 1 tick on the loss side of the
+    # close, however thin the stop buffer [Pine 419, 455].
+    signals: list[tuple[dt.date, Bar, StrategyContext, Entry, Exit]] = []
+    bracket_stop: dict[int, float] = {}  # signal bar -> the stop of its bracket
+    for bar, ctx, actions in recorder.calls:
+        entries = [a for a in actions if isinstance(a, Entry)]
+        if not entries:
+            continue
+        (entry,) = entries
+        exits = [a for a in actions if isinstance(a, Exit) and a.from_entry == entry.id]
+        assert exits, "every entry is returned with its bracket"
+        first_stop = exits[0].stop
+        assert first_stop is not None
+        assert (bar.close - first_stop) * entry.side.sign >= TICK - 1e-9, (bar, exits[0])
+        signals.append((clock.parts(bar.ts_open_ms).date, bar, ctx, entry, exits[0]))
+        bracket_stop[ctx.bar_index] = first_stop
+
     # The stop the fill re-pricing sets (SPEC §3.1) sits >= 1 tick on the loss side of the
     # fill it was priced from. Every re-pricing is held to that, also the one of a trade that
     # the same `on_bar` then flattens (its re-priced stop never comes into force). And the
@@ -150,10 +178,14 @@ def check_invariants(
             # by the forced flat that the bar's `on_bar` returns after the re-pricing. Either
             # way the engine never locked a first stop (the lot was gone when that batch
             # ended), so the record keeps the signal bar's bracket, the only stop that was in
-            # force. It is at least a tick beyond the signal close. The walks open gapless
-            # and fill a slippage tick on the other side of that close; the fixtures' gaps
-            # do not reach it either.
-            assert (trade.entry_price - trade.initial_stop) * sign >= TICK - 1e-9, trade
+            # force (the bar before the fill bar sent the market entry). That stop is a tick
+            # or more beyond the signal close (above), not beyond the fill: a gapped bar can
+            # open on it or past it, and then the bracket takes the trade out at once, as it
+            # does in Pine, before the fill bar's close could re-price.
+            assert trade.initial_stop == bracket_stop[trade.entry_bar_index - 1], trade
+            opened = series.bars[trade.entry_bar_index].open
+            if (opened - trade.initial_stop) * sign <= 1e-9:
+                assert trade.reason is ExitReason.STOP, trade
             continue
         # The first stop the engine locked is the re-priced one. One exception, and only
         # toward the profit: in tv_ohlc the lock follows the fill bar's whole on_bar
@@ -193,16 +225,6 @@ def check_invariants(
             assert trade.initial_stop == candidate, (trade, candidate)
 
     # At most one entry signal per New York calendar day (the script's `newDay`).
-    signals: list[tuple[dt.date, Bar, StrategyContext, Entry, Exit]] = []
-    for bar, ctx, actions in recorder.calls:
-        entries = [a for a in actions if isinstance(a, Entry)]
-        if not entries:
-            continue
-        (entry,) = entries
-        exits = [a for a in actions if isinstance(a, Exit) and a.from_entry == entry.id]
-        assert exits, "every entry is returned with its bracket"
-        assert exits[0].stop is not None
-        signals.append((clock.parts(bar.ts_open_ms).date, bar, ctx, entry, exits[0]))
     days = [signal[0] for signal in signals]
     assert len(days) == len(set(days))
     fills_per_day: dict[dt.date, int] = {}
@@ -242,6 +264,9 @@ _params = st.builds(
     break_confirm=st.sampled_from(["Close", "Wick"]),
     risk_base=st.sampled_from(["Initial Capital", "Account Equity", "Fixed Balance"]),
     stop_method=st.sampled_from(["FVG Buffer", "ATR Based"]),
+    # From no buffer at all to twice the script's default. With 0 the structural stop is the
+    # gap's own edge, and a touch bar that closes on that edge leaves no distance to it.
+    sl_buf=st.integers(0, 4),
     atr_len_init=st.sampled_from([1, 5, 14]),
     use_trail=st.booleans(),
     trail_mode=st.sampled_from(["Swing (1m structure)", "ATR step", "Percent step"]),
@@ -418,33 +443,145 @@ FILL_BAR_STEPS: Final = {
 }
 
 
-def replaying_the_fill_bar_steps(test: Callable[..., None]) -> Callable[..., None]:
-    """An `@example` per row of FILL_BAR_STEPS and fill model."""
-    for step in FILL_BAR_STEPS.values():
+@dataclass(frozen=True)
+class ClampAtWork:
+    """A run whose first trade needs one of the script's one-tick clamps."""
+
+    seed: int
+    tf_seconds: int
+    gap_ticks: int
+    params: NyOrbFvgParams
+    close: float  # of the signal bar
+    bracket: float  # the stop of the signal bar's bracket
+    fill: float
+    repriced: float  # the stop of the fill re-pricing, in the pessimistic model
+
+
+# The script's four one-tick clamps at work, one row each, so that every test run meets them
+# and not only the runs whose random draw happens to (open finding 100).
+# Signal rows [Pine 419, 455]: no stop buffer, and the touch bar closes exactly on the gap's
+# edge. The structural stop would be the close itself; the bracket's stop is a tick beyond.
+# Fill rows [Pine 483, 503]: the walk gaps, and the fill bar opens on the bracket's stop or
+# beyond it. The pessimistic model re-prices the stop to one tick beyond the fill; tv_ohlc is
+# stopped at that open by the bracket, which is all the script has there.
+CLAMPS_AT_WORK: Final = {
+    # Gap edge 5004.5 = the close.
+    "signal long": ClampAtWork(
+        seed=32,
+        tf_seconds=60,
+        gap_ticks=0,
+        params=NyOrbFvgParams(sl_buf=0),
+        close=5004.5,
+        bracket=5004.25,
+        fill=5004.75,
+        repriced=5004.5,
+    ),
+    # Gap edge 4996.75 = the close.
+    "signal short": ClampAtWork(
+        seed=4,
+        tf_seconds=60,
+        gap_ticks=0,
+        params=NyOrbFvgParams(sl_buf=0),
+        close=4996.75,
+        bracket=4997.0,
+        fill=4996.5,
+        repriced=4996.75,
+    ),
+    # The fill bar opens a tick under the structural stop 4982.25: filled exactly on it.
+    "fill long": ClampAtWork(
+        seed=4,
+        tf_seconds=60,
+        gap_ticks=8,
+        params=NyOrbFvgParams(),
+        close=4983.25,
+        bracket=4982.25,
+        fill=4982.25,
+        repriced=4982.0,
+    ),
+    # The fill bar opens four ticks above the structural stop 4994.75: filled three beyond it.
+    "fill short": ClampAtWork(
+        seed=8,
+        tf_seconds=300,
+        gap_ticks=8,
+        params=NyOrbFvgParams(),
+        close=4992.75,
+        bracket=4994.75,
+        fill=4995.5,
+        repriced=4995.75,
+    ),
+}
+
+
+def replaying_the_pinned_runs(test: Callable[..., None]) -> Callable[..., None]:
+    """An `@example` per row of FILL_BAR_STEPS and CLAMPS_AT_WORK, in each fill model."""
+    runs = [(step.seed, step.tf_seconds, 0, step.params) for step in FILL_BAR_STEPS.values()]
+    runs += [(c.seed, c.tf_seconds, c.gap_ticks, c.params) for c in CLAMPS_AT_WORK.values()]
+    for seed, tf_seconds, gap_ticks, params in runs:
         for fill_model in FillModel:
             test = example(
-                seed=step.seed,
-                tf_seconds=step.tf_seconds,
-                params=step.params,
+                seed=seed,
+                tf_seconds=tf_seconds,
+                gap_ticks=gap_ticks,
+                params=params,
                 fill_model=fill_model,
             )(test)
     return test
 
 
 @settings(deadline=None, max_examples=12)
-@replaying_the_fill_bar_steps
+@replaying_the_pinned_runs
 @given(
     seed=st.integers(0, 2**32 - 1),
     tf_seconds=st.sampled_from([60, 300]),
+    # Gapless, gaps as small as in the other ports' walks, gaps as large as a body.
+    gap_ticks=st.sampled_from([0, 2, 8]),
     params=_params,
     fill_model=st.sampled_from(list(FillModel)),
 )
 def test_random_walk_days_keep_every_property(
-    seed: int, tf_seconds: int, params: NyOrbFvgParams, fill_model: FillModel
+    seed: int, tf_seconds: int, gap_ticks: int, params: NyOrbFvgParams, fill_model: FillModel
 ) -> None:
-    series = random_walk(seed, tf_seconds)
+    series = random_walk(seed, tf_seconds, gap_ticks)
     result, recorder, flags = run_port(series, params, fill_model)  # no EngineError
     check_invariants(series, params, result, recorder, flags, fill_model)
+
+
+@pytest.mark.parametrize("name", CLAMPS_AT_WORK.keys())
+def test_the_one_tick_clamps_are_at_work_in_the_pinned_runs(name: str) -> None:
+    # The runs the examples above replay, with their numbers: the first trade of each.
+    row = CLAMPS_AT_WORK[name]
+    series = random_walk(row.seed, row.tf_seconds, row.gap_ticks)
+    sign = 1 if "long" in name else -1
+
+    pessimistic, recorder, _ = run_port(series, row.params, FillModel.PESSIMISTIC)
+    bar, _, actions = next(call for call in recorder.calls if call[2])
+    entry, bracket = actions
+    assert isinstance(entry, Entry)
+    assert isinstance(bracket, Exit)
+    assert (entry.side.sign, bar.close, bracket.stop) == (sign, row.close, row.bracket)
+    first = pessimistic.trades[0]
+    at = first.entry_bar_index
+    assert series.bars[at - 1] is bar  # the bar after the signal fills
+    assert recorder.repriced[at] == (row.fill, row.repriced)
+    assert (first.entry_price, first.initial_stop) == (row.fill, row.repriced)
+
+    tv, _, _ = run_port(series, row.params, FillModel.TV_OHLC)
+    same = tv.trades[0]
+    assert (same.entry_bar_index, same.entry_price) == (at, row.fill)
+    if name.startswith("signal"):
+        # One tick: the least the clamp allows, and less than the structural stop asked for.
+        assert row.bracket == row.close - sign * TICK
+        assert row.params.sl_buf == 0
+    else:
+        # The structural stop is not a tick away from the fill, so the fill's stop is forced
+        # to exactly one tick; in tv_ohlc the bracket has already taken the trade out.
+        assert (row.fill - row.bracket) * sign < TICK
+        assert row.repriced == row.fill - sign * TICK
+        assert (same.exit_bar_index, same.reason, same.initial_stop) == (
+            at,
+            ExitReason.STOP,
+            row.bracket,
+        )
 
 
 @pytest.mark.parametrize("step", FILL_BAR_STEPS.values(), ids=FILL_BAR_STEPS.keys())
