@@ -972,6 +972,8 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   kez daha (300 koşu) koşuldu: hiçbiri düşmedi.
 - Bulgu 102 aynı gün çözüldü (`5aef932`; yalnızca test dosyaları, yeni test yok). Paket 7295 testtir: 7295 geçti,
   0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
+- Bulgu 100 (b) aynı gün çözüldü (`b2424ce`; yalnızca NY özellik testi, dört yeni test durumu). Paket 7299
+  testtir: 7299 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1036,7 +1038,8 @@ ayrı olarak doğrulandı; ayrıntı bulgu 98'in sonundadır. 101 çözüldü (`
 dokunan noktaları giderildi (`491ee79`, `9c6143f`). 103 o incelemeden kalan düşük öncelikli bir ifade boşluğudur.
 100 (b) ve 102 açıktır.
 
-Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`). 100 (b) ve 103 açıktır.
+Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`), ardından 100 (b) (`b2424ce`); 100 böylece kapandı. 103
+açıktır.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1522,8 +1525,9 @@ Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`). 100 (b) ve 103 açıktı
     (`test_short_signal_stop_is_forced_one_tick_above_the_close`: `sl_buf` 0 ve tam boşluğun tepesinde kapanan sinyal
     barı; 5000 → stop 5000,25, hedef 4999,5). Aynı dört mutasyonda yine yalnızca yeni test düşer. Bu ikinci test,
     istenen short dolum testinin bir adım ötesidir; bu yüzden ayrı commit'tedir. Kalan iki nokta bulgu 100'dedir.
-100. **Öbür dört portta 18 bir-tick sınır satırının 15'ini deterministik hiçbir test korumuyordu; NY özellik testi
-    sınırı bağlayıcı kılmıyor — kısmen: (a) çözüldü, (b) açık (2026-12-06, bulgu 99'un kalanı; önceden beri var):**
+100. ~~**Öbür dört portta 18 bir-tick sınır satırının 15'ini deterministik hiçbir test korumuyordu; NY özellik testi
+    sınırı bağlayıcı kılmıyordu (2026-12-06, bulgu 99'un kalanı; önceden beri var):**~~ **Çözüldü** (2026-12-06,
+    yalnızca test: (a) `d31e05c`, `a517991`, `b848e6b`, `f9ea474`; (b) `b2424ce`). Ayrıntı:
     (a) Aynı türden sınır satırları (`min`/`max(…, fiyat ∓ tick)`) dört portta daha var, toplam 18 satır: Asian
     Sweep 4, Master 8 ve MTF 4 (sinyal ve dolum, long ve short), Mean Reversion 2 (hedef sınırı, long ve short).
     NY'de dört satırın ikisi (short tarafları) korunmuyordu (bulgu 99).
@@ -1546,9 +1550,9 @@ Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`). 100 (b) ve 103 açıktı
     Kalıp NY'dekiyle aynıydı: Asian Sweep, MTF ve Mean Reversion'da dolum (ya da hedef) sınırının tek yönüne bir
     birim testi yazılmış, öbür yön ve sinyal anındaki sınırlar aynasız kalmıştı; Master'ın sekiz satırının hiçbirinde
     birim testi yoktu. Ölçülen test korumasıdır; portların davranışı değiştirilmedi ve bu işte incelenmedi.
-    (b) NY özellik testinin üreteci dolumdaki sınırı iki yönde de bağlayıcı kılmaz (boşluksuz yürüyüş, `sl_buf` hep
-    2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı ölçüm yapılmadı; kaldırıldığında özellik testi o koşuda
-    geçti. NY'nin dört satırını bugün dört birim testi korur.
+    (b) NY özellik testinin üreteci dolumdaki sınırı iki yönde de bağlayıcı kılmıyordu (boşluksuz yürüyüş, `sl_buf`
+    hep 2; bulgu 99'daki ölçüm). Sinyal anındaki sınır için aynı ölçüm yapılmamıştı; kaldırıldığında özellik testi
+    o koşuda geçti. NY'nin dört satırını dört birim testi korur.
     **(a) çözüldü (2026-12-06, kullanıcının isteğiyle; `d31e05c` Mean Reversion, `a517991` MTF, `b848e6b` Asian
     Sweep, `f9ea474` Master; yalnızca test eklendi, portlar değişmedi):** korunmayan 15 satırın her birine, NY'deki
     gibi sayıları elle türetilmiş bir birim testi yazıldı (15 test, 16 test durumu). Dolum ve hedef sınırlarında dolum
@@ -1558,13 +1562,24 @@ Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`). 100 (b) ve 103 açıktı
     kapanışın en az bir tick altındadır (short'ta aynası). O iki test bu yüzden bilerek yarım tick'lik barlarla
     yazıldı; ızgaradaki veride o iki satırın kaldırılması davranışı değiştirmez. Atılabilir kopyada 72 mutasyonun
     72'si artık bir birim testince yakalanıyor ve her yeni test yalnızca kendi satırının dört mutasyonunda düşüyor.
-    **(b) açık, giderme (yapılmadı):** NY üretecine boşluklu açılış ve `sl_buf` 0–4 (Master ve Asian testlerindeki
-    gibi). Bu tek başına yetmez: üreteç boşluklu açılınca özellik testinin `tv_ohlc`'de dolum barının içinde
-    kapanan işlemler için istediği "ilk stop dolumun en az bir tick zarar tarafında" koşulu düşer, çünkü o barda
-    yürürlükteki stop sinyal barının parantezidir ve boşluklu dolum onun üstüne ya da ötesine açılabilir
+    **(b) çözüldü (`b2424ce`, 2026-12-06, kullanıcının isteğiyle; yalnızca test dosyası):** özellik testinin
+    yürüyüşleri artık ya boşluksuzdur ya da her açılış önceki kapanıştan en çok 2 ya da 8 tick uzaktadır; `sl_buf`
+    0–4 çekilir. Boşluklu veride düşen tek doğrulama `tv_ohlc`'de dolum barının içinde kapanan işleminkiydi
+    (6.000 girdide 164 kez; üst oturumun incelemesinde 3.000 boşluklu koşunun 32'si): o barda yürürlükteki stop
+    sinyal barının parantezidir ve boşluklu dolum onun üstüne ya da ötesine açılabilir
     (`test_tv_ohlc_fill_bar_is_protected_by_the_signal_bracket_until_its_close` böyle bir işlemi sabitler: dolum
-    5002,5 = stop 5002,5). O koşul sinyal barının parantezine göre yeniden yazılmalıdır (üst oturumun incelemesinden;
-    orada 3.000 boşluklu koşunun 32'sinde düştü).
+    5002,5 = stop 5002,5). Doğrulama parantezin kendisine göre yeniden yazıldı: kayıttaki ilk stop parantezin
+    stop'una tam eşittir; parantezin stop'u sinyal kapanışının en az bir tick zarar tarafındadır (yeni, her sinyal
+    için); parantezin stop'unun üstüne ya da ötesine açılan bar işlemi o stop'la kapatır. Boşluksuz veride bu üçü
+    eski doğrulamayı içerir. Dört sınırın her biri için bir sabit koşu her test koşusunda iki dolum modelinde
+    `@example` olarak yeniden oynatılır; ayrı bir test sayılarını sabitler.
+    **Kanıt:** testin kendi uzayından 60.000 girdide (178.718 işlem) hiçbir doğrulama düşmedi; sınırlar 940 ve 828
+    dolum yeniden fiyatlamasında (long, short), 436 ve 426 sinyalde bağlayıcı oldu. Boş Hypothesis veritabanıyla
+    ardışık 300 koşunun 300'ü geçti. NY'nin dört sınır satırı dörder biçimde bozulduğunda (16 mutasyon, 20'şer
+    koşu) eski dosya hiç düşmedi, yeni dosya her koşuda düştü: on ikisinde özelliğin kendisi düşer; iki tick'e
+    genişletilen sınır "en az bir tick" koşulunu sağladığı için yalnızca sabit sayılarda yakalanır. Yeniden
+    yazılan doğrulama zayıflamadı: ilk stop'u parantezden bir tick geniş kaydeden bir motor eski dosyadan 10
+    koşunun 10'unda geçiyordu, yeni dosyada 10'unda da düşer.
 101. ~~**Kararsız özellik testi: beyan edilen günlük zararın payları (2026-12-06, bulgu 100'ün ölçümü sırasında
     görüldü; o işin dışında, düzeltilmedi):**
     `tests/property/test_risk_account_props.py::test_declared_loss_and_what_remains_add_up_to_the_limit` derandomize
