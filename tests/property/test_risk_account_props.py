@@ -9,6 +9,7 @@ buffers; everything else states what the numbers must satisfy.
 import dataclasses
 import json
 import math
+import sys
 
 import pytest
 from hypothesis import given, settings
@@ -295,9 +296,13 @@ def test_declared_loss_and_what_remains_add_up_to_the_limit(
     # Not clamped: a gain is a negative loss, a loss beyond the limit is more than all of it.
     assert (result.used_fraction < 0) == (equity > day_start)
     assert (result.used_fraction > 1) == (result.loss > result.limit)
-    # The share that is left is the rest of the share that is used.
+    # The share that is left is the rest of the share that is used. Both are rounded
+    # quotients, and a profile may put a limit of 0.10 against a loss of millions, so the
+    # shares can be near 1e8: they add up to 1 only to rounding. The difference, the two
+    # divisions and the sum lose at most 1.5 epsilon x (|used| + 1) together; 4 leaves room.
+    rounding = 4 * sys.float_info.epsilon * (abs(result.used_fraction) + 1.0)
     assert math.isclose(
-        result.used_fraction + result.remaining_fraction, 1.0, rel_tol=0.0, abs_tol=1e-9
+        result.used_fraction + result.remaining_fraction, 1.0, rel_tol=0.0, abs_tol=rounding
     )
     assert (result.remaining_fraction < 0) == (result.remaining < 0)
     assert result.upper_bound == (
