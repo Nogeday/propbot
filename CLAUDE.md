@@ -76,7 +76,8 @@ ADR-0010); §6.7'nin parite ve veri maddeleri hâlâ gerçek dosya bekliyor.
   hesaplanır. TradingView yalnızca Faz 1 sinyali ve araştırma içindir; webhook yürütme yolunda kullanılmaz.
 
 ## Teknoloji
-Python 3.12 · uv · ruff · mypy --strict (`src/`) · pytest + hypothesis · pydantic v2 + pydantic-settings · PyYAML ·
+Python 3.12 (yama sürümü `.python-version`'da sabit: 3.12.16) · uv · ruff · mypy --strict (`src/`) · pytest + hypothesis ·
+pydantic v2 + pydantic-settings · PyYAML ·
 FastAPI + uvicorn (Faz 1 alıcısı, panel) · python-telegram-bot (async) · SQLite (WAL) · numpy · structlog ·
 MQL5 (Faz 3, ince köprü EA). pandas, pyarrow (Parquet) ve exchange_calendars **kullanılmıyor** (ADR-0008): CSV,
 standart kütüphane, seans sonu veriden. Dağıtım: Ubuntu · systemd · Caddy (TLS) · ufw · chrony.

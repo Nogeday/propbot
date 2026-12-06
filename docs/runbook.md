@@ -167,7 +167,8 @@ curl -s http://127.0.0.1:8000/healthz              # {"status":"ok"}
   kutusu `data/propbot.db`'de durur; kaldığı yerden devam eder. Süresi geçmiş giriş sinyalleri "BAYAT" ya da
   "İLETİLEMEDİ" olarak bildirilir, hiçbir zaman geçerli sinyal gibi iletilmez.
 - Günlükler journald'dedir; boyut sınırı için `/etc/systemd/journald.conf` → `SystemMaxUse=200M`.
-- **`User=` satırına `uv sync` çalıştıran kullanıcıyı yaz.** Sistemde Python 3.12 yoksa (Ubuntu 22.04) uv yorumlayıcıyı
+- **`User=` satırına `uv sync` çalıştıran kullanıcıyı yaz.** `.python-version` tam sürümü sabitler (3.12.16). Sistemde
+  tam o sürüm yoksa (Ubuntu 22.04'te hiç 3.12 yoktur; sistemin 3.12'si başka bir yamaysa o da sayılmaz) uv yorumlayıcıyı
   o kullanıcının ev dizinine (`~/.local/share/uv/python`) kurar; `readlink -f .venv/bin/python` nereyi gösteriyorsa servis
   kullanıcısı orayı okuyabilmelidir. Aynı nedenle birim dosyasındaki `ProtectHome=true` satırını yalnızca yorumlayıcı da
   depo da `/home` dışında ise aç.
