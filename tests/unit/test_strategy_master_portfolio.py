@@ -498,6 +498,63 @@ def test_s1_atr_stop_reapplies_the_signal_bar_distance_to_the_fill(fill_model: F
     assert only(result.trades).initial_stop == 100.375
 
 
+def test_s1_signal_stop_is_forced_one_tick_below_the_close() -> None:
+    # s1_slBuf 0 and a touch bar that closes exactly at the gap bottom 101 (the gap stays
+    # fresh): stop = min(101 - 0, 101 - 0.25) = 100.75, 500 / (0.25 x 5) = 400 contracts,
+    # target 101 + 2 x 0.25.
+    rows = (*S1_LONG_ROWS[:4], (101.75, 101.75, 101.0, 101.0), *S1_LONG_ROWS[5:])
+
+    _, rec = run(stamped(MONDAY_0929, rows), **S1_ONLY, s1_sl_buf=0)
+
+    assert rec.bars[4] == [
+        Entry("S1 Long", Side.LONG, 400.0, comment="S1 Long", strategy_id=S1_LEG),
+        Exit("S1 ExitL", "S1 Long", stop=100.75, limit=101.5),
+    ]
+
+
+def test_s1_short_signal_stop_is_forced_one_tick_above_the_close() -> None:
+    # The mirror: the touch bar closes exactly at the gap top 99:
+    # stop = max(99 + 0, 99 + 0.25) = 99.25, target 99 - 2 x 0.25.
+    rows = _mirror((*S1_LONG_ROWS[:4], (101.75, 101.75, 101.0, 101.0), *S1_LONG_ROWS[5:]))
+
+    _, rec = run(stamped(MONDAY_0929, rows), **S1_ONLY, s1_sl_buf=0)
+
+    assert rec.bars[4] == [
+        Entry("S1 Short", Side.SHORT, 400.0, comment="S1 Short", strategy_id=S1_LEG),
+        Exit("S1 ExitS", "S1 Short", stop=99.25, limit=98.5),
+    ]
+
+
+def test_s1_fill_stop_is_forced_one_tick_below_a_fill_that_gapped_onto_the_fvg_stop() -> None:
+    # Bar 5 opens exactly on the structural stop 100.5: stop = min(100.5, 100.5 - 0.25) =
+    # 100.25, target = 100.5 + 2 x 0.25 = 101, which bar 5's high 101.5 trades through.
+    rows = (*S1_LONG_ROWS[:5], (100.5, 101.5, 100.5, 101.0), S1_LONG_ROWS[6])
+
+    result, rec = run(stamped(MONDAY_0929, rows), **S1_ONLY)
+
+    ((fill, out),) = rec.fills
+    assert (fill.entry_id, fill.price) == ("S1 Long", 100.5)
+    assert out == [Exit("S1 ExitL", "S1 Long", stop=100.25, limit=101.0)]
+    trade = only(result.trades)
+    assert trade.initial_stop == 100.25
+    assert (trade.exit_bar_index, trade.exit_price, trade.reason) == (5, 101.0, ExitReason.TARGET)
+
+
+def test_s1_short_fill_stop_is_forced_one_tick_above_a_fill_that_gapped_onto_the_fvg_stop() -> None:
+    # The mirror: bar 5 opens exactly on the structural stop 99.5:
+    # stop = max(99.5, 99.5 + 0.25) = 99.75, target = 99.5 - 2 x 0.25 = 99.
+    rows = _mirror((*S1_LONG_ROWS[:5], (100.5, 101.5, 100.5, 101.0), S1_LONG_ROWS[6]))
+
+    result, rec = run(stamped(MONDAY_0929, rows), **S1_ONLY)
+
+    ((fill, out),) = rec.fills
+    assert (fill.entry_id, fill.price) == ("S1 Short", 99.5)
+    assert out == [Exit("S1 ExitS", "S1 Short", stop=99.75, limit=99.0)]
+    trade = only(result.trades)
+    assert trade.initial_stop == 99.75
+    assert (trade.exit_bar_index, trade.exit_price, trade.reason) == (5, 99.0, ExitReason.TARGET)
+
+
 @BOTH_MODELS
 def test_s1_trailing_moves_the_stop_by_swing_lows_in_steps_of_at_least_four_ticks(
     fill_model: FillModel,
@@ -610,6 +667,64 @@ def test_s2_long_is_the_mirror_of_the_short(fill_model: FillModel) -> None:
     trade = only(result.trades)
     assert (trade.side, trade.entry_id, trade.qty) == (Side.LONG, "S2 Long", 80.0)
     assert (trade.entry_price, trade.initial_stop, trade.exit_price) == (99.5, 98.0, 102.5)
+
+
+def test_s2_short_signal_stop_is_forced_one_tick_above_the_close() -> None:
+    # s2_slBuf 0 and a touch bar that closes exactly at the gap top 101.5 (not above it, so the
+    # arm is not invalidated): stop = max(101.5 + 0, 101.5 + 0.25) = 101.75,
+    # 500 / (0.25 x 5) = 400 contracts, target 101.5 - 2 x 0.25.
+    rows = (*S2_SHORT_ROWS[:8], (100.25, 101.5, 100.0, 101.5), *S2_SHORT_ROWS[9:])
+
+    _, rec = run(stamped(MONDAY_2357, rows), **S2_ONLY, s2_sl_buf=0)
+
+    assert rec.bars[8] == [
+        Entry("S2 Short", Side.SHORT, 400.0, comment="S2 Short", strategy_id=S2_LEG),
+        Exit("S2 ExitS", "S2 Short", stop=101.75, limit=101.0),
+    ]
+
+
+def test_s2_long_signal_stop_is_forced_one_tick_below_the_close() -> None:
+    # The mirror: the touch bar closes exactly at the gap bottom 98.5:
+    # stop = min(98.5 - 0, 98.5 - 0.25) = 98.25, target 98.5 + 2 x 0.25.
+    rows = _mirror((*S2_SHORT_ROWS[:8], (100.25, 101.5, 100.0, 101.5), *S2_SHORT_ROWS[9:]))
+
+    _, rec = run(stamped(MONDAY_2357, rows), **S2_ONLY, s2_sl_buf=0)
+
+    assert rec.bars[8] == [
+        Entry("S2 Long", Side.LONG, 400.0, comment="S2 Long", strategy_id=S2_LEG),
+        Exit("S2 ExitL", "S2 Long", stop=98.25, limit=99.0),
+    ]
+
+
+def test_s2_short_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side() -> None:
+    # Bar 9 opens at 102.25, one tick above the structural stop 102:
+    # stop = max(102, 102.25 + 0.25) = 102.5, target = 102.25 - 2 x 0.25 = 101.75, reached by
+    # bar 9's low 101.5 (one tick through).
+    rows = (*S2_SHORT_ROWS[:9], (102.25, 102.25, 101.5, 101.5), S2_SHORT_ROWS[10])
+
+    result, rec = run(stamped(MONDAY_2357, rows), **S2_ONLY)
+
+    ((fill, out),) = rec.fills
+    assert (fill.entry_id, fill.price) == ("S2 Short", 102.25)
+    assert out == [Exit("S2 ExitS", "S2 Short", stop=102.5, limit=101.75)]
+    trade = only(result.trades)
+    assert trade.initial_stop == 102.5
+    assert (trade.exit_bar_index, trade.exit_price, trade.reason) == (9, 101.75, ExitReason.TARGET)
+
+
+def test_s2_long_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side() -> None:
+    # The mirror: bar 9 opens at 97.75, one tick below the structural stop 98:
+    # stop = min(98, 97.75 - 0.25) = 97.5, target = 97.75 + 2 x 0.25 = 98.25.
+    rows = _mirror((*S2_SHORT_ROWS[:9], (102.25, 102.25, 101.5, 101.5), S2_SHORT_ROWS[10]))
+
+    result, rec = run(stamped(MONDAY_2357, rows), **S2_ONLY)
+
+    ((fill, out),) = rec.fills
+    assert (fill.entry_id, fill.price) == ("S2 Long", 97.75)
+    assert out == [Exit("S2 ExitL", "S2 Long", stop=97.5, limit=98.25)]
+    trade = only(result.trades)
+    assert trade.initial_stop == 97.5
+    assert (trade.exit_bar_index, trade.exit_price, trade.reason) == (9, 98.25, ExitReason.TARGET)
 
 
 def test_s2_close_through_the_gap_invalidates_the_arm() -> None:
