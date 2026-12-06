@@ -263,6 +263,43 @@ def test_a_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side(
     assert first.initial_stop == initial_stop
 
 
+# -- management [438-446]: the clamp `min(rawStop, avg - mintick)` on a gapped long fill -------
+
+
+@pytest.mark.parametrize(
+    ("fill_model", "exit_price", "reason", "initial_stop"),
+    [
+        # Pine (tv_ohlc): the signal-bar bracket (stop 98) is in force when bar 9 opens at
+        # 97.75 below it: stopped at the open, before the fill bar's close could re-price.
+        (FillModel.TV_OHLC, 97.75, ExitReason.STOP, 98.0),
+        # Pessimistic re-prices at the fill: stop = min(98, 97.75 - 0.25) = 97.5,
+        # target = 97.75 + 2 * 0.25 = 98.25, reached by bar 9's high 98.5 (one tick through).
+        (FillModel.PESSIMISTIC, 98.25, ExitReason.TARGET, 97.5),
+    ],
+)
+def test_a_long_fill_beyond_the_fvg_stop_is_clamped_one_tick_to_the_loss_side(
+    fill_model: FillModel, exit_price: float, reason: ExitReason, initial_stop: float
+) -> None:
+    # The short test above mirrored around 100 (p -> 200 - p): range 102 / 98, sweep of the Low
+    # on bar 5, bullish FVG [98.5, 98.75] on bar 7, touch on bar 8 (80 contracts, stop
+    # 98.5 - 0.5 = 98, target 99.25 + 2 * 1.25 = 101.75), bar 9 opens at 97.75.
+    short_rows = [*SHORT_ROWS[:9], (102.25, 102.25, 101.5, 101.5), SHORT_ROWS[10]]
+    rows = [(200.0 - o, 200.0 - lo, 200.0 - h, 200.0 - c) for o, h, lo, c in short_rows]
+
+    result, rec = run(stamped(DAY1, rows), fill_model=fill_model)
+
+    assert rec.entries() == {
+        8: [Entry("Long", Side.LONG, 80.0, comment="Long"), Exit("Exit L", "Long", 98.0, 101.75)]
+    }
+    if fill_model is FillModel.PESSIMISTIC:
+        ((fill, out),) = rec.fills
+        assert fill.price == 97.75
+        assert out == [Exit("Exit L", "Long", 97.5, 98.25)]
+    first = result.trades[0]
+    assert (first.exit_bar_index, first.exit_price, first.reason) == (9, exit_price, reason)
+    assert first.initial_stop == initial_stop
+
+
 # -- [393] vs [442]: ATR na on the signal bar but known on the fill bar ----------------------
 
 

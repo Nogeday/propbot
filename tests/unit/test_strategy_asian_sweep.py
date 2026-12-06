@@ -691,6 +691,31 @@ def test_atr_method_falls_back_to_the_fvg_stop_while_atr_is_na() -> None:
     assert rec.actions[9] == [Exit("Exit S", "Short", 102.0, 97.5)]
 
 
+def test_the_short_signal_stop_is_forced_one_tick_above_the_close() -> None:
+    # slBuf 0 and a touch bar that closes exactly at armTop 101.5 (not above it, so the setup
+    # is not invalidated): estStop = max(101.5 + 0, 101.5 + 0.25) = 101.75,
+    # size = 500 / (0.25 * 5) = 400, target = 101.5 - 2 * 0.25.
+    rows = list(SHORT_ROWS)
+    rows[8] = (100.25, 101.5, 100.0, 101.5)
+
+    _, rec = run_rows(rows, sl_buf=0)
+
+    assert rec.entries() == {8: short_bracket(400.0, 101.75, 101.0)}
+
+
+def test_the_long_signal_stop_is_forced_one_tick_below_the_close() -> None:
+    # The mirror: the touch bar closes exactly at armBot 98.5:
+    # estStop = min(98.5 - 0, 98.5 - 0.25) = 98.25, target = 98.5 + 2 * 0.25.
+    rows = list(LONG_ROWS)
+    rows[8] = (99.75, 100.0, 98.5, 98.5)
+
+    _, rec = run_rows(rows, sl_buf=0)
+
+    assert rec.entries() == {
+        8: [Entry("Long", Side.LONG, 400.0, comment="Long"), Exit("Exit L", "Long", 98.25, 99.0)]
+    }
+
+
 DD_ROWS: tuple[OHLC, ...] = (
     *SHORT_ROWS[:9],
     (100.5, 101.0, 100.25, 100.75),  # 9 fill at 100.5, closes 0.25 against: -0.25 * 80 * 5 = -100
