@@ -784,6 +784,35 @@ def test_trail_off_keeps_the_initial_stop() -> None:
     assert trail_stops(recorder) == [5002.5] * 7
 
 
+@pytest.mark.parametrize(
+    ("act_r", "stops"),
+    [
+        # 0.5R = 2.0: bar 10 (profit 3.75) already qualifies, one bar before the default.
+        (0.5, [5002.5, 5004.25, 5004.25, 5004.25, 5004.25, 5006.5, 5009.5]),
+        # 1.5R = 6.0: bar 11 (profit 5.0) does not qualify, bar 12 (exactly 6.0) does.
+        (1.5, [5002.5, 5002.5, 5002.5, 5004.25, 5004.25, 5006.5, 5009.5]),
+    ],
+)
+def test_swing_trail_starts_at_trail_act_r_times_the_risk(act_r: float, stops: list[float]) -> None:
+    # The default (1R = 4.0) starts at bar 11: see the swing test above for the candidates.
+    _, recorder = run_ny(day(TRAIL_ROWS), params(rr=10.0, trail_act_r=act_r))
+    assert trail_stops(recorder) == stops
+
+
+@pytest.mark.parametrize(
+    ("ticks", "stops"),
+    [
+        # 1 tick: bar 13's +0.75, too small for the default 4 ticks, now moves the stop.
+        (1, [5002.5, 5002.5, 5004.25, 5004.25, 5005.0, 5006.5, 5009.5]),
+        # 8 ticks = 2.0: +1.75 at bars 11-12 and +1.5 at bar 14 are too small.
+        (8, [5002.5, 5002.5, 5002.5, 5002.5, 5005.0, 5005.0, 5009.5]),
+    ],
+)
+def test_swing_trail_moves_only_by_trail_min_step_ticks(ticks: int, stops: list[float]) -> None:
+    _, recorder = run_ny(day(TRAIL_ROWS), params(rr=10.0, trail_min_step_ticks=ticks))
+    assert trail_stops(recorder) == stops
+
+
 def test_short_percent_trail_moves_down() -> None:
     rows = [
         *SHORT_SETUP,
