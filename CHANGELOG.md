@@ -970,6 +970,8 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   `ruff check`, `ruff format --check` ve `mypy --strict` temiz. Tek koşuya ek olarak 17 özellik dosyasının her biri
   ayrı tohum ve boş Hypothesis deposuyla 60 kez (1.020 koşu), değişen iki özellik dosyası son hâlleriyle 150'şer
   kez daha (300 koşu) koşuldu: hiçbiri düşmedi.
+- Bulgu 102 aynı gün çözüldü (`5aef932`; yalnızca test dosyaları, yeni test yok). Paket 7295 testtir: 7295 geçti,
+  0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1033,6 +1035,8 @@ Durum (2026-12-06, bağımsız doğrulama): bulgu 98'in düzeltmesi (`00caf25`),
 ayrı olarak doğrulandı; ayrıntı bulgu 98'in sonundadır. 101 çözüldü (`a37b896`). İncelemenin NY ORB testlerine
 dokunan noktaları giderildi (`491ee79`, `9c6143f`). 103 o incelemeden kalan düşük öncelikli bir ifade boşluğudur.
 100 (b) ve 102 açıktır.
+
+Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`). 100 (b) ve 103 açıktır.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1593,14 +1597,26 @@ dokunan noktaları giderildi (`491ee79`, `9c6143f`). 103 o incelemeden kalan dü
     Doğrulama `557b6b4`'te tek bir paket koşusuyla kabul edilmişti. Bundan çıkan çalışma kuralı: yeni ya da değişen
     bir özellik testi commit'ten önce yüzlerce tohumla koşulur ve kayan nokta toleransı girdilerin ulaşabildiği
     büyüklükten türetilir.
-102. **Aynı makinede eşzamanlı iki test koşusu birbirini düşürebilir (2026-12-06, bulgu 100'ün ölçümü sırasında
+102. ~~**Aynı makinede eşzamanlı iki test koşusu birbirini düşürebilir (2026-12-06, bulgu 100'ün ölçümü sırasında
     görüldü; düşük öncelik, düzeltilmedi):** `tests/unit/test_cli_signals.py`'deki `serve` testleri makine genelindeki
     bot kilidini (`single_bot_instance`; ağ ad alanı genelinde soyut Unix soketi) sabit test kimliği `7000000001` ile
     gerçekten alır. Aynı makinede o anda başka bir `pytest` süreci kilidi tutuyorsa `serve` 1 döner ve test düşer.
     Paket 11 kopyada aynı anda koşulduğunda iki koşuda toplam üç test bu yüzden düştü; kilit başka bir süreçte
     bilerek tutulduğunda dosyadaki 39 testin 9'u düşer, bırakılınca hepsi geçer. Ürün davranışı doğrudur (kilit tam
     bunun içindir); sorun testlerin makine genelindeki tek bir adı paylaşmasıdır. Aynı makinede birden çok oturum
-    paketi aynı anda koşarsa nadiren görülür (kilit her testte kısa süre tutulur).
+    paketi aynı anda koşarsa nadiren görülür (kilit her testte kısa süre tutulur).~~ **Çözüldü** (`5aef932`,
+    2026-12-06, kullanıcının isteğiyle; yalnızca test dosyaları, ürün değişmedi). Kilidi gerçekten alan testlerin
+    bot kimliği artık test sürecine özgüdür (`tests/support/botlock.py` `own_bot_id`: bir seri numarası ve sürecin
+    kendi pid'i; kilidin istediği gibi yalnızca rakam). Kapsam bulguda yazılandan genişti:
+    `tests/integration/test_service.py`'deki üç kilit testi de aynı kilidi sabit kimliklerle (`7999000111`,
+    `7999000112`) alıyordu; onlar da aynı yardımcıya geçti. Alınan kilit ve doğrulamalar aynıdır.
+    **Kanıt (atılabilir kopyalarda):** iki dosya aynı anda sekiz süreçte, 15 tur koşuldu: önce 120 koşunun 118'i
+    düştü (12 ayrı test), sonra hiçbiri. Eski üç sabit ad başka bir süreçte tutulurken: önce 12 düştü, 73 geçti;
+    sonra 85 geçti. Kilit testlerinin gücü değişmedi: ürün beş biçimde bozulduğunda (kilit hiçbir şey bağlamıyor,
+    bütün botlar tek adı paylaşıyor, `serve` bot kilidini almıyor, `serve` sabit bir kimlikle kilitliyor, kilit
+    hemen bırakılıyor) eski ve yeni dosyalarda aynı testler düşer. Sınır: kimlik pid'e dayanır; ağ ad alanını
+    paylaşıp pid ad alanını paylaşmayan iki kapsayıcıda aynı kimliğe denk gelmek hâlâ mümkündür (bu makinedeki
+    oturumlar aynı pid ad alanında çalışır).
 103. **"İlk stop" tanımı, dolum barının kendi çağrısının kapattığı işlemi adlandırmıyor (2026-12-06, bulgu 98'in
     incelemesinden; düşük öncelik, ifade ve bir eksik test):** ADR-0008 madde 5 ve SPEC §6.2 iki durumu sayar:
     dolumdan sonraki ilk strateji çağrısından sonra yürürlükteki stop, ya da işlem o çağrıdan önce kapandıysa dolum
