@@ -965,6 +965,11 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
 - Bulgu 100 (a) aynı gün kapatıldı (`d31e05c`, `a517991`, `b848e6b`, `f9ea474`; dört portta 15 yeni birim testi, 16
   test durumu; yalnızca test dosyaları değişti). Paket 7286 testtir: 7286 geçti, 0 atlandı (tek koşu; açık bulgu 101
   sürüyor); `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
+- Aynı gün, ayrı bir oturumda (bulgu 98 düzeltmesinin bağımsız doğrulaması): bulgu 101 çözüldü (`a37b896`) ve NY ORB testleri
+  incelemeye göre güçlendirildi (`491ee79`, `9c6143f`; yalnızca test). Paket 7295 testtir: 7295 geçti, 0 atlandı;
+  `ruff check`, `ruff format --check` ve `mypy --strict` temiz. Tek koşuya ek olarak 17 özellik dosyasının her biri
+  ayrı tohum ve boş Hypothesis deposuyla 60 kez (1.020 koşu), değişen iki özellik dosyası son hâlleriyle 150'şer
+  kez daha (300 koşu) koşuldu: hiçbiri düşmedi.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -994,6 +999,10 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   neredeyse hiç üretmiyordu, açık bulgu 94 ve durum satırı eksikti.
 - İlk iki inceleme denemesinde ajanların çoğu API bağlantı hatasıyla sonuç döndüremedi; bakışlar sonra ayrı ayrı
   yeniden çalıştırıldı ve yukarıdaki beşi tamamlandı.
+- **Sonradan (2026-12-06):** bu incelemelerin ardından gelen son düzeltme commit'inde (`557b6b4`) eklenen bir
+  doğrulama kararsızdı ve o günkü tek koşuda fark edilmedi (açık bulgu 101; `a37b896` ile çözüldü). Yukarıdaki
+  sayımların hiçbiri o doğrulamaya dayanmaz; ama `557b6b4`'ten `a37b896`'e kadar paket yaklaşık sekiz koşuda bir
+  kırmızı oluyordu, yani "7267 geçti" her koşu için doğru değildi.
 
 ## Açık bulgular
 
@@ -1018,6 +1027,12 @@ kalanıdır ve aynı gün ölçüldü: öbür dört portta 18 sınır satırın�
 beri var). (a) kısmı aynı gün kapatıldı: 15 satırın her birine birim testi yazıldı (`d31e05c`, `a517991`, `b848e6b`,
 `f9ea474`); (b) açık. 101 ve 102 o ölçüm sırasında görüldü; ikisi de o işin dışındadır ve düzeltilmedi: 101
 `557b6b4`'ten kalan kararsız bir özellik testidir (paket kabaca sekiz koşuda bir kırmızı olur), 102 düşük önceliklidir.
+
+Durum (2026-12-06, bağımsız doğrulama): bulgu 98'in düzeltmesi (`00caf25`), bulgu 99'un iki testi (`92a506a`,
+`8ea151d`) ve bulgu 100 (a)'nın on beş testi (`d31e05c`, `a517991`, `b848e6b`, `f9ea474`) onları yazan oturumdan
+ayrı olarak doğrulandı; ayrıntı bulgu 98'in sonundadır. 101 çözüldü (`a37b896`). İncelemenin NY ORB testlerine
+dokunan noktaları giderildi (`491ee79`, `9c6143f`). 103 o incelemeden kalan düşük öncelikli bir ifade boşluğudur.
+100 (b) ve 102 açıktır.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1435,6 +1450,51 @@ beri var). (a) kısmı aynı gün kapatıldı: 15 satırın her birine birim tes
     sonra, Silver Bullet'te emir verildikten sonra hiç hareket etmez; MTF testi motorun ilk stop'una yalnızca
     `pessimistic`'te bakar (bulgu 77); Master F2-69'da düzeltilmişti. Beş dosyanın her biri boş veritabanıyla 60 kez
     koşuldu, hiçbiri düşmedi. Kayıttaki ilk stop'un bu durumda R'yi şişirmesi bulgu 77'ye eklendi.
+    **Bağımsız doğrulama (2026-12-06; düzeltmeyi yazan oturumdan ayrı bir oturum):** sonuç tutuyor. Motor ve port
+    doğrudur, doğrulama fazla katıydı; kural ihlali ya da gizlenen bir hata bulunmadı. Yalıtılmış kopyada paket geçti
+    (7268). Testin o günkü uzayından eşit olasılıkla çekilen 60.000 girdide (177.686 işlem) yeni doğrulama hiç
+    düşmedi; eskisi 114 girdide düştü (%0,19; bakılan örneklerin hepsi `tv_ohlc`, `"Percent step"` %0,05, 5 dk). Bu,
+    koşu başına 12 örnekle yaklaşık %2,3 eder: yukarıdaki 7/300 ile aynı oran. Dokuz kaynak mutasyonunda (4.000'er
+    girdi) yeni doğrulama eskisinden güçlüydü; dolum barının kapanışında stop'u 5 tick gevşeten mutasyonu 1.968
+    girdide yakaladı, eskisi hiç yakalamıyordu. İki bakışlı inceleme (bakış başına bir inceleyici, bulgu başına bir
+    şüpheci): Pine'ın iz bloğu barlardan bağımsız olarak yeniden türetildi ve 12.000 girdide (dolum barının
+    kapanışında açık 54.738 işlem) portla sıfır uyuşmazlık verdi; `tv_ohlc` koşusunun hiçbir kapıyı
+    karşılayamayacağı kodda zorlanır ve testlidir (`gonogo.py` koşu türü; `test_g2_tv_ohlc_run_cannot_satisfy_the_gate`).
+    Bulgu 99'un iki testi de doğrulandı: `002df5f`'in kopyasında short dolum sınırı ve short sinyal sınırı
+    kaldırıldığında bütün pakette yalnızca ilgili yeni test düşer (ikisinde de 1 düştü, 7269 geçti). Bulgu 100
+    (a)'nın testleriyle birlikte, beş porttaki 22 bir-tick sınır satırının her biri tek tek kaldırıldığında o
+    portun birim testlerinde tam bir test düşer (`0a9f50a` üzerinde). Dolum barındaki iz adımının TradingView'da
+    bir sonraki bardan geçerli olduğu Pine kaynağından okunmuştur, denenmedi (VERIFY; doğrulama listesi P37).
+    **İncelemeden sağ çıkan noktalar ve yapılanlar (`9c6143f`, `491ee79`; yalnızca test, motor ve port değişmedi):**
+    (a) İstisna dalı dolum barındaki iz adımını yalnızca alttan sınırlıyordu: o adımı barın kapanışına, yani piyasaya
+    koyan bir port bütün paketten geçiyordu (atılabilir kopyada 7268 geçti). İlk stop artık betiğin o kapanıştaki
+    adayına tam eşit olmalıdır; aday testte yalnızca barlardan hesaplanır: yüzdelik izde kapanış × (1 ∓ `trailPct`),
+    swing izinde son `swingLen` barın uç değeri ∓ tampon, ATR izinde kapanış ∓ `atrMultT` × ATR(`atrLenT`).
+    (b) `tv_ohlc`'de dolum barının kendi `on_bar`'ının kapattığı işlemler ("Daily DD halt"; `tv_ohlc` işlemlerinin
+    yaklaşık %2–3'ü) "dolum barının içinde kapandı" dalına düşüyordu: yeniden fiyatlamaları hiç denetlenmiyordu ve
+    yorum onlar için yanlıştı. Yeniden fiyatlama denetimi artık kaydedilen her yeniden fiyatlamada koşar; yorum iki
+    durumu da adlandırır. (c) Yeniden fiyatlamayı hangi çağrının yaptığı kaydedilir ve dolum modelininki olmalıdır
+    (`pessimistic`'te `on_fill`, `tv_ohlc`'de dolum barının `on_bar`'ı). (d) Üreteç `use_trail`, `trail_act_r` ve
+    `trail_min_step_ticks` çekmiyordu: `assert params.use_trail` hiç düşemiyordu, kural yalnızca 1R ve 4 tick'te
+    sınanıyordu ve bu ikisini sabit kodlayan bir port bütün paketten geçiyordu. Üçü artık çekilir (kapalı/açık; 0, 1,
+    2 R; 1, 4, 8 tick); rastgele çekim bu girdilere seyrek rastlar, onları asıl sabitleyen iki parametreli birim
+    testidir (`491ee79`). (e) Dolum barında adım atan altı koşu tek bir tabloda tutulur (iz kipi başına bir long, bir
+    short): her biri iki dolum modelinde `@example` olarak yeniden oynatılır ve sayılarıyla sabitlenir. Önce iki
+    örnek de yüzdelik izdi; swing (betiğin varsayılan kipi) ve ATR dalları yalnızca rastgele çekim rastladığında,
+    kabaca yedi koşuda bir çalışıyordu.
+    Bu değişikliğin ilk sürümü swing ve ATR izinde tam eşitlik yerine alt sınır koyuyordu. İkinci bir bağımsız
+    inceleme o sınırların gerçek adaydan çok gevşek olduğunu ölçtü (ATR izinde gerçek mesafe sınırın 7–32 katı) ve
+    tam eşitliğin doğru kodda bit düzeyinde tuttuğunu gösterdi (349 adım); depoya giren sürüm tam eşitliklidir. Aynı
+    inceleme doğru kodda düşen hiçbir doğrulama bulmadı.
+    **Kanıt (atılabilir kopyalarda):** genişletilmiş uzaydan eşit olasılıkla çekilen 60.000 girdide (177.824 işlem)
+    yeni doğrulama hiç düşmedi. 19 kaynak mutasyonunda (4.000'er girdi), `002df5f`'teki doğrulamayla yan yana: dolum
+    barı adımını kapanışa koyan mutasyon 97 girdide yakalandı (önce 0), yalnızca short'ta koyan 55 (0), kapanışın
+    ötesine koyan 53 (0), on kat dar yüzdelik iz 100 (0), piyasadan iki tick uzağa konan swing adımı 19 (0), beşte
+    bir mesafeli ATR adımı 34 (0), yeniden fiyatlamayan `on_fill` 2.040 (1.813); öbür on iki mutasyonda sayı aynı ya
+    da daha yüksektir. Dosya tek başına, mutasyon başına ayrı tohum ve boş depoyla beş koşu: yalnızca dolum barı
+    adımını bozan yedi mutasyonun hepsi 5/5 koşuda düşer, değiştirilmemiş kaynak 0/5. Birim testleri: sabit
+    kodlanmış aktivasyon ilk testin iki durumunu, sabit kodlanmış asgari adım ikincinin iki durumunu düşürür, başka
+    hiçbir test düşmez; `profit > …` yalnızca 1,5R durumunu düşürür.
 99. ~~**NY ORB'da dolumdaki 1 tick sınırının short tarafını hiçbir test korumuyor (2026-11-29, bulgu 98'in
     doğrulamasından; önceden beri var, düzeltilmedi):** `strategies/ny_orb_fvg.py` `_finalize_bracket`'teki
     `max(raw_stop, avg + mintick)` satırı `raw_stop` yapıldığında bütün paket yine geçer (atılabilir kopyada 7268
@@ -1501,7 +1561,7 @@ beri var). (a) kısmı aynı gün kapatıldı: 15 satırın her birine birim tes
     (`test_tv_ohlc_fill_bar_is_protected_by_the_signal_bracket_until_its_close` böyle bir işlemi sabitler: dolum
     5002,5 = stop 5002,5). O koşul sinyal barının parantezine göre yeniden yazılmalıdır (üst oturumun incelemesinden;
     orada 3.000 boşluklu koşunun 32'sinde düştü).
-101. **Kararsız özellik testi: beyan edilen günlük zararın payları (2026-12-06, bulgu 100'ün ölçümü sırasında
+101. ~~**Kararsız özellik testi: beyan edilen günlük zararın payları (2026-12-06, bulgu 100'ün ölçümü sırasında
     görüldü; o işin dışında, düzeltilmedi):**
     `tests/property/test_risk_account_props.py::test_declared_loss_and_what_remains_add_up_to_the_limit` derandomize
     değildir ve değiştirilmemiş kodda düşüren girdileri vardır: dosya boş Hypothesis veritabanıyla 120 kez koşuldu,
@@ -1516,7 +1576,23 @@ beri var). (a) kısmı aynı gün kapatıldı: 15 satırın her birine birim tes
     adım). Aynı girdide tutar eşitliği (`remaining + loss = limit`, tolerans 1e-6) tutar (fark 9,3e-11). Görünen
     neden doğrulamanın büyüklükle ölçeklenmeyen mutlak toleransıdır, `risk/account.py`'deki hesap değil; hangi
     düzeltmenin doğru olduğu (toleransı payın büyüklüğüne bağlamak, girdi uzayını daraltmak ya da payı başka türlü
-    hesaplamak) bu işte incelenmedi.
+    hesaplamak) bu işte incelenmedi.~~ **Çözüldü** (`a37b896`, 2026-12-06; yalnızca test değişti, modül doğru).
+    Düzeltme toleransı aritmetikten türetir: `loss / limit` ve `(limit − loss) / limit` doğru yuvarlanmış
+    bölümlerdir; fark, iki bölme ve toplam birlikte en çok 1,5 × epsilon × (|pay| + 1) kaybeder, test 4 × epsilon ×
+    (|pay| + 1) tanır. Girdi uzayı daraltılmadı. Sıradan büyüklüklerde doğrulama eskisinden sıkıdır (pay 1
+    dolayındayken 1,8e-15).
+    **Kanıt:** değiştirilmemiş dosya ayrı tohum ve boş Hypothesis deposuyla 400 `pytest` koşusunun 44'ünde düştü (hep
+    bu test). Testin kendi stratejileri 100'er örneklik 4.000 koşu olarak yeniden oynatıldığında sabit 1e-9 506
+    koşuda aşıldı (yaklaşık sekizde bir), ölçekli sınır hiç aşılmadı. Düzeltilmiş dosya 400 koşunun 400'ünde geçti;
+    Hypothesis'in kaydettiği düşen örnek de geçer. Bağımsız inceleme 1,5 × epsilon sınırını ayrıca kanıtladı ve 226
+    milyon hedefli örnekte (2'nin kuvvetleri, limite komşu değerler, ağır sadeleşme) yeni toleransı aşan girdi
+    bulamadı; en büyük hata 1,32 × epsilon × (|pay| + 1) idi. Modüle eklenen altı gerçekçi hatanın beşi bu testte
+    yakalanır (dördünün bu doğrulamada düştüğü ayrıca görüldü); altıncısı (`1 − loss / limit`) yuvarlamaya kadar
+    aynı değerdir. Dosyadaki öbür tolerans ve eşitliklerde aynı kusur yoktur (ikisi 750 kat payla tutar, öbürleri
+    kesin kayan nokta özellikleridir).
+    Doğrulama `557b6b4`'te tek bir paket koşusuyla kabul edilmişti. Bundan çıkan çalışma kuralı: yeni ya da değişen
+    bir özellik testi commit'ten önce yüzlerce tohumla koşulur ve kayan nokta toleransı girdilerin ulaşabildiği
+    büyüklükten türetilir.
 102. **Aynı makinede eşzamanlı iki test koşusu birbirini düşürebilir (2026-12-06, bulgu 100'ün ölçümü sırasında
     görüldü; düşük öncelik, düzeltilmedi):** `tests/unit/test_cli_signals.py`'deki `serve` testleri makine genelindeki
     bot kilidini (`single_bot_instance`; ağ ad alanı genelinde soyut Unix soketi) sabit test kimliği `7000000001` ile
@@ -1525,3 +1601,12 @@ beri var). (a) kısmı aynı gün kapatıldı: 15 satırın her birine birim tes
     bilerek tutulduğunda dosyadaki 39 testin 9'u düşer, bırakılınca hepsi geçer. Ürün davranışı doğrudur (kilit tam
     bunun içindir); sorun testlerin makine genelindeki tek bir adı paylaşmasıdır. Aynı makinede birden çok oturum
     paketi aynı anda koşarsa nadiren görülür (kilit her testte kısa süre tutulur).
+103. **"İlk stop" tanımı, dolum barının kendi çağrısının kapattığı işlemi adlandırmıyor (2026-12-06, bulgu 98'in
+    incelemesinden; düşük öncelik, ifade ve bir eksik test):** ADR-0008 madde 5 ve SPEC §6.2 iki durumu sayar:
+    dolumdan sonraki ilk strateji çağrısından sonra yürürlükteki stop, ya da işlem o çağrıdan önce kapandıysa dolum
+    anındaki stop. `tv_ohlc`'de dolum barının `on_bar`'ı işlemi kendisi kapatırsa (`CloseAll`; NY ORB'da "Daily DD
+    halt") çağrıdan sonra yürürlükte stop kalmaz; motor dolum anındaki stop'u, yani sinyal barının parantezini
+    kayıtta tutar (`engine.py` `_fill_entry` geçici değeri yazar, `_apply` kapanan lotu kilitlemez). Davranış
+    makuldür ve NY özellik testi buna dayanır, ama hiçbir motor testi doğrudan sabitlemez ve iki belge bu durumu
+    söylemez. Giderme (yapılmadı): iki belgeye bir yan cümle ("o çağrıdan önce ya da o çağrının kendisiyle
+    kapandıysa") ve `test_engine_spec.py`'ye bir test.

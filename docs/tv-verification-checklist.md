@@ -299,6 +299,18 @@ script'i kullan (strateji dosyalarına dokunma).
       Raporla: böyle bir işlem çıktı mı; TradingView runner'ı gerçekten stop'suz mu bıraktı (List of Trades'te "Run" /
       "RunB" çıkışı hangi barda, hangi fiyattan)? Pine derlenip denenmediği için TradingView tarafı VERIFY'dır
       (CHANGELOG açık bulgu 64a).
+- [ ] **P37 Dolum barının kapanışında atılan iz adımı** (NY ORB; Master S1 aynı sınıftır, F2-69): betik dolum barında
+      hem ilk stop'u kesinleştirir hem iz sürer (`ny_open_fvg_strategy.pine` 480–494 ve 501–514). Dolum barı
+      `Start trailing after (R multiple)` kadar kârda kapanırsa stop o kapanışta adım atar. Python portu ve `tv_ohlc`
+      motoru bu adımın **bir sonraki bardan** geçerli olduğunu, dolum barının içinde ise sinyal barının parantezinin
+      çalıştığını varsayar (SPEC §6.2). Bu, Pine kaynağından okundu; TradingView'da denenmedi (VERIFY). Ölçüm: 5 dk
+      grafikte `Trailing method = Percent step` ve `Trail distance % = 0.05` ile, dolum barı en az 1R kârda kapanan
+      bir işlem bul. (a) Turuncu "Stop / Trail" çizgisi dolum barında `kapanış × 0,9995` (short'ta `× 1,0005`)
+      düzeyinde mi, yoksa ilk stop'ta mı? (b) İşlem sonraki barlarda stop'tan çıktıysa List of Trades'teki çıkış
+      fiyatı o düzey mi (slipaj kadar farkla)? Varsayım tutmuyorsa `propbot parity` bu işlemlerde çıkış fiyatı
+      uyuşmazlığı gösterir. Bu işlemlerde `tv_ohlc` kaydındaki R ayrıca şişer (CHANGELOG açık bulgu 77); o beklenen
+      bir kayıt etkisidir, uyuşmazlık değildir. Ölçümden sonra iki girdiyi varsayılana (`Swing (1m structure)`,
+      `0.3`) geri al.
 
 ## M. MetaTrader 5 kontrolleri (Faz 2)
 
@@ -325,7 +337,7 @@ script'i kullan (strateji dosyalarına dokunma).
 5. En az bir alarm yükü örneği (token maskeli); mümkünse her stratejiden bir giriş gövdesi.
 6. H bölümü: heartbeat göstergesinin derleme sonucu ve Alert Log'daki mesajı.
 7. P ve M bölümleri: her madde numarasıyla ("P7: strict", "M2: 16:30, geçti"; P35 için dışa aktarımdaki risk girdisi,
-   P36 için ısınma penceresinde ne gördüğün) ve istenen dosya satırları (List of Trades, grafik verisi, MT5 dışa
-   aktarımı; token ya da hesap bilgisi içermez).
+   P36 için ısınma penceresinde ne gördüğün, P37 için stop çizgisinin düzeyi ve çıkış fiyatı) ve istenen dosya
+   satırları (List of Trades, grafik verisi, MT5 dışa aktarımı; token ya da hesap bilgisi içermez).
 
 (B4 FTMO `US500.cash` değerleri M4 maddesindedir; Faz 0'da gerekmez.)
