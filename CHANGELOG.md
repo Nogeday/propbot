@@ -974,6 +974,9 @@ Bu değerler ölçüm değildir: bot emir göndermez ve hesabını görmez; baki
   0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
 - Bulgu 100 (b) aynı gün çözüldü (`b2424ce`; yalnızca NY özellik testi, dört yeni test durumu). Paket 7299
   testtir: 7299 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict` temiz.
+- Bulgu 103 aynı gün çözüldü (`4255f9f`; `unit/test_engine_spec.py`'ye dört yeni test durumu, motor kodu
+  değişmedi). Paket 7303 testtir: 7303 geçti, 0 atlandı; `ruff check`, `ruff format --check` ve `mypy --strict`
+  temiz.
 
 ### Bağımsız inceleme
 - **Güvenlik bakışı (tamamlandı):** `/bakiye` PIN'e bağlı hiçbir fark üretmiyor ve kullanıcının rakamlarını
@@ -1038,8 +1041,8 @@ ayrı olarak doğrulandı; ayrıntı bulgu 98'in sonundadır. 101 çözüldü (`
 dokunan noktaları giderildi (`491ee79`, `9c6143f`). 103 o incelemeden kalan düşük öncelikli bir ifade boşluğudur.
 100 (b) ve 102 açıktır.
 
-Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`), ardından 100 (b) (`b2424ce`); 100 böylece kapandı. 103
-açıktır.
+Durum (2026-12-06, sonra): 102 çözüldü (`5aef932`), ardından 100 (b) (`b2424ce`); 100 böylece kapandı. 103 de
+çözüldü (`4255f9f` ve aynı işin belge commit'i). 98–103'ün hepsi kapalıdır.
 
 1. ~~**MTF derleme riski:** `riskPts := ...` bildirimi olmayan değişkene atama.~~ **Çözüldü** (`e997dd5`).
 2. **B4 sayısal değerleri — kısmen:** kod varsayılanı artık MES test profili (E9). FTMO `US500.cash` spread'i/komisyonu
@@ -1632,7 +1635,7 @@ açıktır.
     hemen bırakılıyor) eski ve yeni dosyalarda aynı testler düşer. Sınır: kimlik pid'e dayanır; ağ ad alanını
     paylaşıp pid ad alanını paylaşmayan iki kapsayıcıda aynı kimliğe denk gelmek hâlâ mümkündür (bu makinedeki
     oturumlar aynı pid ad alanında çalışır).
-103. **"İlk stop" tanımı, dolum barının kendi çağrısının kapattığı işlemi adlandırmıyor (2026-12-06, bulgu 98'in
+103. ~~**"İlk stop" tanımı, dolum barının kendi çağrısının kapattığı işlemi adlandırmıyor (2026-12-06, bulgu 98'in
     incelemesinden; düşük öncelik, ifade ve bir eksik test):** ADR-0008 madde 5 ve SPEC §6.2 iki durumu sayar:
     dolumdan sonraki ilk strateji çağrısından sonra yürürlükteki stop, ya da işlem o çağrıdan önce kapandıysa dolum
     anındaki stop. `tv_ohlc`'de dolum barının `on_bar`'ı işlemi kendisi kapatırsa (`CloseAll`; NY ORB'da "Daily DD
@@ -1640,4 +1643,14 @@ açıktır.
     kayıtta tutar (`engine.py` `_fill_entry` geçici değeri yazar, `_apply` kapanan lotu kilitlemez). Davranış
     makuldür ve NY özellik testi buna dayanır, ama hiçbir motor testi doğrudan sabitlemez ve iki belge bu durumu
     söylemez. Giderme (yapılmadı): iki belgeye bir yan cümle ("o çağrıdan önce ya da o çağrının kendisiyle
-    kapandıysa") ve `test_engine_spec.py`'ye bir test.
+    kapandıysa") ve `test_engine_spec.py`'ye bir test.~~ **Çözüldü** (`4255f9f` test ve aynı işin belge
+    commit'i, 2026-12-06, kullanıcının isteğiyle; motor kodu değişmedi). SPEC §6.2 ve ADR-0008 madde 5 artık
+    "işlem o çağrıdan önce ya da o çağrının kendisiyle kapandıysa dolum anındaki stop" der; ADR-0008'in uygulama
+    notu `Close`/`CloseAll` durumunu adıyla anar. `unit/test_engine_spec.py`'ye iki test eklendi (dört durum):
+    `tv_ohlc`'de dolum barının içinde hedefle kapanan işlem ve dolum barının `on_bar`'ının kendisinin kapattığı
+    işlem (`CloseAll`; yeniden fiyatlayan `Exit` + `CloseAll`; yeniden fiyatlayan `Exit` + `Close`). Hepsinde
+    kayıttaki ilk stop dolum anındaki stop'tur; aynı çağrının gönderdiği stop kayda geçmez.
+    **Kanıt (atılabilir kopyada):** motor dört biçimde bozuldu (çağrının kapattığı lot o çağrının stop'unu alıyor;
+    `tv_ohlc` dolumunda stop hiç not edilmiyor; dolum fiyatı not ediliyor; bir puan geniş stop not ediliyor). Motor
+    test dosyası önce hiçbirini yakalamıyordu, şimdi dördünü de yakalıyor. Yani yalnızca "çağrının kendisi
+    kapatırsa" durumu değil, "çağrıdan önce kapandıysa" durumu da motor testlerinde sabit değildi.

@@ -663,8 +663,9 @@ token'ı ister (runbook §4).
 - **Pyramiding:** aynı yönde en çok `pyramiding` giriş (0 ve 1 = bir giriş; Master 2). Sınırı aşan giriş sessizce
   düşer ve sayılır. Ters yönlü giriş (çevirme) ve iki yönde birden bekleyen limitin dolması hata verir.
 - **"İlk stop" ve R:** dolumdan sonraki ilk strateji çağrısından (`on_fill` ya da `tv_ohlc`'de dolum barının `on_bar`'ı)
-  sonra yürürlükteki stop. `tv_ohlc`'de bu çağrı stop'u girişin ötesine taşırsa (MTF'de dolum barında TP1/1,5R) ilk
-  stop odur ve R 1 tick riskle şişer (açık bulgu 77); karar koşuları etkilenmez.
+  sonra yürürlükteki stop; işlem o çağrıdan önce ya da o çağrının kendisiyle kapandıysa dolum anındaki stop.
+  `tv_ohlc`'de bu çağrı stop'u girişin ötesine taşırsa (MTF'de dolum barında TP1/1,5R) ilk stop odur ve R 1 tick
+  riskle şişer (açık bulgu 77); karar koşuları etkilenmez.
 
 ### 6.3 Maliyet modeli (`config/backtest.yaml` → `instruments`)
 - Enstrüman profili: `kind` (`futures` · `cfd`), `tick_size`, `point_value`, `qty_step`, `min_qty` ve `costs`

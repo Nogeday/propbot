@@ -58,8 +58,9 @@ parantezleri ve yüzdeli kısmi çıkışlar (`strategy.exit`), iptal (`strategy
 5. **Kayıt birimi:** `TradeRecord` bir çıkış dolumudur (TradingView "List of Trades" satırı; kısmi çıkış ayrı satır).
    İstatistik, Monte Carlo ve kapılar **giriş** bazındadır (`group_by_entry`): R = net K/Z ÷ (|dolum − ilk stop| ×
    boyut × puan değeri). "İlk stop": dolumdan sonraki ilk strateji çağrısından (`on_fill` ya da `tv_ohlc`'de dolum
-   barının `on_bar`'ı) sonra yürürlükteki stop; işlem o çağrıdan önce kapandıysa dolum anındaki stop. `mae_r` işlem
-   açıkken görülen en kötü yüzen sonuçtur (Monte Carlo'nun işlem içi modeli bunu kullanır, ADR-0002).
+   barının `on_bar`'ı) sonra yürürlükteki stop; işlem o çağrıdan önce ya da o çağrının kendisiyle kapandıysa dolum
+   anındaki stop. `mae_r` işlem açıkken görülen en kötü yüzen sonuçtur (Monte Carlo'nun işlem içi modeli bunu
+   kullanır, ADR-0002).
 6. **Seans sonu veriden türetilir.** Pine `session.islastbar` karşılığı, dosyadaki bir sonraki bara olan boşluktan
    (varsayılan eşik 30 dk; `config/backtest.yaml`) hesaplanır; serinin son barı da seans sonudur ve açık kalan işlem
    `end_of_data` nedeniyle kapanıp istatistik dışı bırakılır. `exchange_calendars` **eklenmedi**: backtest'te takvim
@@ -111,7 +112,9 @@ ya da ayrılır. TradingView karşılığı doğrulanmamış olanlar `docs/tv-ve
   aynı kimlikle yeniden açılan giriş taze `Exit` olmadan dolarsa koşu durur.
 - **"İlk stop" (`tv_ohlc`):** dolum barının `on_bar`'ı stop'u girişin ötesine taşırsa (MTF'de dolum barında TP1 ya da
   1,5R) o stop ilk stop sayılır ve R bir tick'lik riskle şişer (açık bulgu 77). Karar koşuları (`pessimistic`)
-  etkilenmez.
+  etkilenmez. Dolum barının `on_bar`'ı işlemi kendisi kapatırsa (`Close`/`CloseAll`; ör. NY ORB'da günlük zarar
+  kesicisi) o çağrıdan sonra yürürlükte stop kalmaz: aynı çağrının gönderdiği stop yürürlüğe girmemiştir ve kayıt
+  dolum anındaki stop'u, yani girişle gönderilen parantezi tutar (`unit/test_engine_spec.py` sabitler).
 - **Kayan nokta eşitliği:** TradingView yön kuralında ve aynı fiyattaki sıralamada eşitlik bir epsilon içinde
   değerlendirilir (0,1'lik ızgarada `4096.1` gibi değerlerde yanlış sıra denetimde bulundu ve düzeltildi).
 - **Göstergeler:** sonlu olmayan girdi (NaN, inf) Pine'ın na'sı sayılmaz, hata verir. `ta.pivothigh/low` eşitlik kuralı
